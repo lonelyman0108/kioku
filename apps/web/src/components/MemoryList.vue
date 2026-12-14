@@ -98,7 +98,7 @@ const props = withDefaults(
     hasEmbeddingModel: false,
     batchBusy: false,
     batchAction: null,
-    sortMode: 'updated',
+    sortMode: undefined,
     sortDirection: 'desc',
     pinnedGroup: null,
     episodeState: null,
@@ -240,6 +240,14 @@ function removeFilter(key: ActiveFilterPill['key']) {
   else if (key === 'env') emit('update:env', null)
   else emit('update:realm', null)
 }
+
+const effectiveSortMode = computed<EntryListSortMode>(() => {
+  if (props.sortMode) return props.sortMode
+  if (props.search.trim()) return 'relevance'
+  if (props.tab === 'pinned' && props.pinnedGroup === 'global_full') return 'chars'
+  if (props.tab === 'trash') return 'deleted'
+  return 'updated'
+})
 
 const displayItems = computed<readonly EntryListItem[]>(() =>
   sortMemoryListItems(props.items, {
@@ -504,9 +512,10 @@ defineExpose({ filterOpen, sortOpen, exitBatchMode, displayItems })
         </UButton>
         <MemorySortMenu
           v-model:open="sortOpen"
-          :model-value="sortMode"
+          :model-value="effectiveSortMode"
           :direction="sortDirection"
           :searching="Boolean(search.trim())"
+          :show-deleted="tab === 'trash'"
           @select-mode="(m) => emit('selectSortMode', m)"
           @select-direction="(d) => emit('selectSortDirection', d)"
         />
@@ -761,9 +770,13 @@ defineExpose({ filterOpen, sortOpen, exitBatchMode, displayItems })
   padding-block: 3px;
 }
 .list-pane :deep(.lfb-meta-left) {
-  min-width: 96px;
+  min-width: 0;
+  flex: 1 1 112px;
 }
 .list-pane :deep(.lfb-meta-right) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   margin-left: auto;
 }
 .pinned-overcap-wrap {

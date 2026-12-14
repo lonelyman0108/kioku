@@ -98,12 +98,6 @@ const projectScope = computed<ProjectScope | null>(() => {
   return raw && (PROJECT_SCOPES as readonly string[]).includes(raw) ? (raw as ProjectScope) : null
 })
 const routeSearch = computed(() => textQuery('q') ?? '')
-const {
-  resolved: memorySort,
-  selectMode: selectSortMode,
-  selectDirection: selectSortDirection,
-} = useMemorySort({ tab, pinnedGroup, search: routeSearch })
-
 const searchInput = ref(routeSearch.value)
 const debouncedSearch = useDebounced(searchInput, 250)
 watch(debouncedSearch, (val) => {
@@ -112,6 +106,17 @@ watch(debouncedSearch, (val) => {
 })
 watch(routeSearch, (val) => {
   if (val !== searchInput.value.trim()) searchInput.value = val
+})
+
+const {
+  resolved: memorySort,
+  selectMode: selectSortMode,
+  selectDirection: selectSortDirection,
+} = useMemorySort({
+  tab,
+  pinnedGroup,
+  search: searchInput,
+  querySearch: routeSearch,
 })
 
 const entriesQueryKey = computed(

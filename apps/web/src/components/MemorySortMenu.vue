@@ -1,17 +1,15 @@
 <script lang="ts">
-import {
-  ENTRY_SORT_MODES,
-  type EntryListSortMode,
-  type EntrySortDirection,
-  type EntrySortMode,
-} from '@kioku/contracts'
+import { ENTRY_SORT_MODES, type EntryListSortMode, type EntrySortDirection } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from '../i18n'
 import { icons } from '../icons'
+import type { MemoryConcreteSortMode } from '../memorySort'
 
-export function memorySortFieldLabel(mode: EntrySortMode): string {
+export function memorySortFieldLabel(mode: MemoryConcreteSortMode): string {
   switch (mode) {
+    case 'deleted':
+      return t('memories.list.sortFieldDeleted')
     case 'updated':
       return t('memories.list.sortFieldUpdated')
     case 'created':
@@ -27,6 +25,8 @@ export function memorySortTriggerLabel(mode: EntryListSortMode, dir: EntrySortDi
   switch (mode) {
     case 'relevance':
       return t('memories.list.sortRelevance')
+    case 'deleted':
+      return t(dir === 'desc' ? 'memories.list.sortDeletedDesc' : 'memories.list.sortDeletedAsc')
     case 'updated':
       return t(dir === 'desc' ? 'memories.list.sortUpdatedDesc' : 'memories.list.sortUpdatedAsc')
     case 'created':
@@ -42,6 +42,8 @@ export function memorySortIcon(mode: EntryListSortMode): string {
   switch (mode) {
     case 'relevance':
       return icons.sparkles
+    case 'deleted':
+      return icons.remove
     case 'updated':
       return icons.clock
     case 'created':
@@ -61,8 +63,12 @@ export function buildMemorySortMenuItems(
     onSelectMode: (mode: EntryListSortMode) => void
     onSelectDirection: (dir: EntrySortDirection) => void
   },
+  options?: { showDeleted?: boolean },
 ): DropdownMenuItem[][] {
-  const fieldOptions: DropdownMenuItem[] = ENTRY_SORT_MODES.map((mode) => ({
+  const fieldModes: readonly MemoryConcreteSortMode[] = options?.showDeleted
+    ? ['deleted', ...ENTRY_SORT_MODES]
+    : ENTRY_SORT_MODES
+  const fieldOptions: DropdownMenuItem[] = fieldModes.map((mode) => ({
     type: 'checkbox',
     label: memorySortFieldLabel(mode),
     icon: memorySortIcon(mode),
@@ -118,9 +124,11 @@ const props = withDefaults(
     modelValue: EntryListSortMode
     direction: EntrySortDirection
     searching?: boolean
+    showDeleted?: boolean
   }>(),
   {
     searching: false,
+    showDeleted: false,
   },
 )
 
@@ -138,10 +146,16 @@ const triggerIcon = computed(() => memorySortIcon(props.modelValue))
 const triggerLabel = computed(() => memorySortTriggerLabel(props.modelValue, props.direction))
 
 const menuItems = computed<DropdownMenuItem[][]>(() =>
-  buildMemorySortMenuItems(props.modelValue, props.direction, props.searching, {
-    onSelectMode: (mode) => emit('selectMode', mode),
-    onSelectDirection: (dir) => emit('selectDirection', dir),
-  }),
+  buildMemorySortMenuItems(
+    props.modelValue,
+    props.direction,
+    props.searching,
+    {
+      onSelectMode: (mode) => emit('selectMode', mode),
+      onSelectDirection: (dir) => emit('selectDirection', dir),
+    },
+    { showDeleted: props.showDeleted },
+  ),
 )
 </script>
 
@@ -161,7 +175,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() =>
       :icon="triggerIcon"
       :trailing-icon="icons.chevronDown"
       :label="triggerLabel"
-      :aria-label="t('memories.list.sortAria')"
+      :aria-label="t('memories.list.sortAria', { current: triggerLabel })"
       class="shrink-0 whitespace-nowrap"
     />
   </UDropdownMenu>

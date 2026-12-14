@@ -55,15 +55,19 @@ export function resolveEntryListSort(
       return { kind: 'recalled', dir }
     case 'chars':
       return { kind: 'chars', dir }
+    case 'deleted':
+      return query.tab === 'trash'
+        ? { kind: 'timestamp', column: 'deletedAt', dir }
+        : { kind: 'timestamp', column: 'updatedAt', dir }
     case 'relevance':
     case undefined:
       if (query.tab === 'pinned' && query.pinnedGroup === 'global_full' && !q) {
-        return { kind: 'chars', dir: 'desc' }
+        return { kind: 'chars', dir }
       }
       if (query.tab === 'trash') {
-        return { kind: 'timestamp', column: 'deletedAt', dir: 'desc' }
+        return { kind: 'timestamp', column: 'deletedAt', dir }
       }
-      return { kind: 'timestamp', column: 'updatedAt', dir: 'desc' }
+      return { kind: 'timestamp', column: 'updatedAt', dir }
   }
 }
 
@@ -109,7 +113,7 @@ export function buildEntryListSortSpec(
   if (resolved.kind === 'recalled') {
     // 将 NULL 映射为 0::bigint（所有真实 epoch 微秒值均远大于 0），实现单一严格全序：
     // 降序时最近召回优先、从未召回排最后；升序时从未召回排最前、随后按最旧到最新
-    const keyExpr = sql`case when ${entries.lastRecalledAt} is null then 0::bigint else (extract(epoch from ${entries.lastRecalledAt}) * 1000000)::bigint end`
+    const keyExpr = sql`case when ${entries.lastRecalledAt} is null then 0::bigint else ${microsOf(entries.lastRecalledAt)} end`
     const cursorKeyExpr = sql<string>`(${keyExpr})::text`
     if (resolved.dir === 'asc') {
       const cursorFilter = decoded
@@ -140,7 +144,7 @@ export function buildEntryListSortSpec(
     const prefixLike = `${escapeLike(lowerQ)}%`
     const subLike = `%${escapeLike(lowerQ)}%`
     const tierExpr = sql`(case when lower(${entries.shortId}) = ${lowerQ} then 4 when lower(${entries.title}) = ${lowerQ} then 3 when lower(${entries.title}) like ${prefixLike} escape '\\' then 2 when lower(${entries.title}) like ${subLike} escape '\\' then 1 else 0 end)`
-    const ftsExpr = sql`least(999999, round(coalesce(ts_rank_cd(${entries.fts}, plainto_tsquery('kioku_zh', ${resolved.query})), 0) * 100000)::int)`
+    const ftsExpr = sql`least(999999, greatest(0, round(coalesce(ts_rank_cd(${entries.fts}, plainto_tsquery('kioku_zh', ${resolved.query})), 0) * 100000)))::int`
     const scoreExpr = sql<number>`(${tierExpr} * 1000000 + ${ftsExpr})::int`
     const cursorKeyExpr = sql<string>`(${scoreExpr})::text`
     const cursorFilter = decoded

@@ -25,9 +25,36 @@ describe('记忆列表排序解析与游标校验', () => {
       column: 'deletedAt',
       dir: 'desc',
     })
+    expect(resolveEntryListSort({ tab: 'trash', order: 'asc' })).toEqual({
+      kind: 'timestamp',
+      column: 'deletedAt',
+      dir: 'asc',
+    })
+    expect(resolveEntryListSort({ tab: 'trash', sort: 'deleted', order: 'asc' })).toEqual({
+      kind: 'timestamp',
+      column: 'deletedAt',
+      dir: 'asc',
+    })
+    // 非回收站视图传入 sort=deleted 时安全回落为 updatedAt
+    expect(resolveEntryListSort({ tab: 'all', sort: 'deleted', order: 'asc' })).toEqual({
+      kind: 'timestamp',
+      column: 'updatedAt',
+      dir: 'asc',
+    })
+    expect(resolveEntryListSort({ tab: 'all', order: 'asc' })).toEqual({
+      kind: 'timestamp',
+      column: 'updatedAt',
+      dir: 'asc',
+    })
     expect(resolveEntryListSort({ tab: 'pinned', pinnedGroup: 'global_full' })).toEqual({
       kind: 'chars',
       dir: 'desc',
+    })
+    expect(
+      resolveEntryListSort({ tab: 'pinned', pinnedGroup: 'global_full', order: 'asc' }),
+    ).toEqual({
+      kind: 'chars',
+      dir: 'asc',
     })
     expect(
       resolveEntryListSort({

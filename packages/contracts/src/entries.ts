@@ -536,7 +536,7 @@ export const ENTRY_SORT_DIRECTIONS = ['asc', 'desc'] as const
 export const EntrySortDirection = z.enum(ENTRY_SORT_DIRECTIONS)
 export type EntrySortDirection = z.infer<typeof EntrySortDirection>
 
-export const ENTRY_LIST_SORT_MODES = ['relevance', ...ENTRY_SORT_MODES] as const
+export const ENTRY_LIST_SORT_MODES = ['relevance', ...ENTRY_SORT_MODES, 'deleted'] as const
 export const EntryListSortMode = z.enum(ENTRY_LIST_SORT_MODES)
 export type EntryListSortMode = z.infer<typeof EntryListSortMode>
 

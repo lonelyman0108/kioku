@@ -1212,6 +1212,7 @@ export class EntryService {
       const like = `%${escapeLike(q)}%`
       filters.push(
         or(
+          sql`${entries.fts} @@ plainto_tsquery('kioku_zh', ${q})`,
           ilike(entries.shortId, like),
           ilike(entries.title, like),
           ilike(entries.summary, like),
