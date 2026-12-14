@@ -1,7 +1,7 @@
 import type { ApiKeyView, Me } from '@kioku/contracts'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSSRApp, h } from 'vue'
+import { createSSRApp, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
@@ -9,6 +9,7 @@ import { api } from '../api/endpoints'
 import FeaturesSettings from '../components/FeaturesSettings.vue'
 import IssueKeyModal from '../components/IssueKeyModal.vue'
 import SecretAlertBox from '../components/SecretAlertBox.vue'
+import SegmentedChoice from '../components/SegmentedChoice.vue'
 import SuggestionSecretNotice from '../components/SuggestionSecretNotice.vue'
 import TransferExportSection from '../components/TransferExportSection.vue'
 import { ME_KEY } from '../composables/useSession'
@@ -182,6 +183,8 @@ describe('系统功能开关与托管凭据停用联动', () => {
       openOnError: boolean
       errorText: string | null
       openAfterRetry: boolean
+      toneAfterClose: string
+      titleAfterClose: string
     } | null = null
 
     const { qc: qc2 } = await renderWithQuery(
@@ -210,6 +213,7 @@ describe('系统功能开关与托管凭据停用联动', () => {
           const errorText = readVal<string | null>(state.saveError)
           await confirmToggle()
           const openAfterRetry = readVal<boolean>(state.confirmOpen)
+          const cfgAfterClose = readVal<{ title: string; tone: string }>(state.confirmModal)
 
           enableSnapshot = {
             title: cfg.title,
@@ -218,6 +222,8 @@ describe('系统功能开关与托管凭据停用联动', () => {
             openOnError,
             errorText,
             openAfterRetry,
+            toneAfterClose: cfgAfterClose.tone,
+            titleAfterClose: cfgAfterClose.title,
           }
         },
       },
@@ -233,8 +239,50 @@ describe('系统功能开关与托管凭据停用联动', () => {
       openOnError: true,
       errorText: '保存系统功能设置失败',
       openAfterRetry: false,
+      toneAfterClose: 'primary',
+      titleAfterClose: '启用托管凭据？',
     })
     expect(qc2.getQueryData<Me>(ME_KEY)?.features).toEqual({ credentials: true })
+  })
+
+  it('SegmentedChoice 在父组件拦截变更未改 modelValue 时于 nextTick 回正原生 radio 选中态', async () => {
+    const emitted: string[] = []
+    const fakeInputs = [
+      { value: 'on', checked: false },
+      { value: 'off', checked: true },
+    ]
+    const fakeFieldset = {
+      querySelectorAll: () => fakeInputs,
+    }
+
+    await renderWithQuery(
+      SegmentedChoice,
+      {
+        modelValue: 'on',
+        'onUpdate:modelValue': (val: string) => {
+          emitted.push(val)
+        },
+        items: [
+          { value: 'on', label: '启用' },
+          { value: 'off', label: '停用' },
+        ],
+        label: '托管凭据开关',
+      },
+      {
+        async onSetupState(state) {
+          state.groupRef = fakeFieldset
+          const onSelect = state.onSelect as (value: string) => void
+          onSelect('off')
+          await nextTick()
+        },
+      },
+    )
+
+    expect(emitted).toEqual(['off'])
+    expect(fakeInputs).toEqual([
+      { value: 'on', checked: true },
+      { value: 'off', checked: false },
+    ])
   })
 
   it('CredentialsPage 停用态完整短路查询并渲染跳转占位（含 ?new=1 与 ?view=logs）', async () => {

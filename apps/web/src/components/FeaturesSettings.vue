@@ -30,8 +30,8 @@ const featuresQuery = useQuery({
 
 const saving = ref(false)
 const saveError = ref<string | null>(null)
-const pendingNext = ref<boolean | null>(null)
-const confirmOpen = computed(() => pendingNext.value !== null)
+const confirmOpen = ref(false)
+const confirmTarget = ref(false)
 
 const credentialsEnabled = computed(
   () =>
@@ -74,8 +74,8 @@ const credentialsChoice = computed<ToggleChoice>({
 })
 
 watch(credentialsEnabled, (current) => {
-  if (!saving.value && pendingNext.value === current) {
-    pendingNext.value = null
+  if (!saving.value && confirmOpen.value && confirmTarget.value === current) {
+    confirmOpen.value = false
     saveError.value = null
   }
 })
@@ -87,7 +87,7 @@ const dormantNote = computed(() =>
 )
 
 const confirmModal = computed(() => {
-  const enabling = pendingNext.value === true
+  const enabling = confirmTarget.value
   const count = storedCredentialCount.value
   if (!enabling) {
     return {
@@ -134,18 +134,19 @@ const confirmModal = computed(() => {
 function requestToggle(next: boolean) {
   if (saving.value || next === credentialsEnabled.value) return
   saveError.value = null
-  pendingNext.value = next
+  confirmTarget.value = next
+  confirmOpen.value = true
 }
 
 function closeConfirm() {
   if (saving.value) return
-  pendingNext.value = null
+  confirmOpen.value = false
   saveError.value = null
 }
 
 async function confirmToggle() {
-  if (pendingNext.value === null) return
-  await toggleCredentials(pendingNext.value)
+  if (!confirmOpen.value) return
+  await toggleCredentials(confirmTarget.value)
 }
 
 async function toggleCredentials(next: boolean) {
@@ -166,7 +167,7 @@ async function toggleCredentials(next: boolean) {
       queryClient.removeQueries({ queryKey: ['credentials'] })
     }
     void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
-    pendingNext.value = null
+    confirmOpen.value = false
     toast.add({
       title: saved.features.credentials
         ? t('settings.features.enabledToast')
@@ -231,10 +232,6 @@ async function toggleCredentials(next: boolean) {
           </div>
         </div>
       </div>
-
-      <p v-if="saveError && !confirmOpen" class="text-sm text-error" role="alert">
-        {{ saveError }}
-      </p>
     </section>
 
     <ConsequenceModal
