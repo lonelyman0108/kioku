@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-import type { CredentialMeta } from '@kioku/contracts'
+import { matchCredentialQueryTier, type CredentialMeta } from '@kioku/contracts'
 
 export const CREDENTIAL_LIST_DEFAULT_LIMIT = 50
 export const CREDENTIAL_LIST_MAX_LIMIT = 200
@@ -106,51 +106,9 @@ function bestUrlTierForCredential(
   return best
 }
 
-// 四档关键词匹配（按空格分词、大小写不敏感，全部词项均须命中）：
-// Tier 1: slug 精确命中
-// Tier 2: label 精确或前缀命中
-// Tier 3: uris 或 username 子串命中
-// Tier 4: description / tags / slug / label 其余子串命中
+// 复用 contracts 四档关键词匹配，保证服务端 MCP 与前端管理界面排序档位一致
 export function matchQueryTier(query: string, cred: CredentialMeta): 1 | 2 | 3 | 4 | null {
-  const full = query.trim().toLowerCase()
-  if (!full) return null
-  const tokens = full.split(/\s+/).filter(Boolean)
-  if (!tokens.length) return null
-
-  const slug = cred.slug.toLowerCase()
-  const label = cred.label.toLowerCase()
-  const uris = cred.uris.map((u) => u.toLowerCase())
-  const username = (cred.username ?? '').toLowerCase()
-  const description = (cred.description ?? '').toLowerCase()
-  const tags = cred.tags.map((tg) => tg.toLowerCase())
-
-  let bestTokenTier: 1 | 2 | 3 | 4 = 4
-  for (const token of tokens) {
-    let tier: 1 | 2 | 3 | 4 | null = null
-    if (slug === token) {
-      tier = 1
-    } else if (label === token || (token.length >= 2 && label.startsWith(token))) {
-      tier = 2
-    } else if (
-      uris.some((u) => u.includes(token)) ||
-      (username !== '' && username.includes(token))
-    ) {
-      tier = 3
-    } else if (
-      slug.includes(token) ||
-      label.includes(token) ||
-      description.includes(token) ||
-      tags.some((tg) => tg.includes(token))
-    ) {
-      tier = 4
-    }
-    if (tier === null) return null
-    if (tier < bestTokenTier) bestTokenTier = tier
-  }
-
-  if (slug === full) return 1
-  if (label === full || (full.length >= 2 && label.startsWith(full))) return 2
-  return bestTokenTier
+  return matchCredentialQueryTier(query, cred)
 }
 
 function timestampDesc(a: string | null, b: string | null): number {

@@ -479,3 +479,65 @@ export function stripUrlCredentials(line: string): string {
 
   return trimmed
 }
+
+export type CredentialQueryMatchTier = 1 | 2 | 3 | 4
+
+export interface CredentialQueryMatchOptions {
+  /** 额外纳入第 4 档兜底子串匹配的文本（如管理界面兼容搜索场域与字段名） */
+  extraSearchText?: readonly string[]
+}
+
+// 四档关键词匹配（按空格分词、大小写不敏感，全部词项均须命中）：
+// Tier 1: slug 精确命中
+// Tier 2: label 精确或前缀命中（前缀至少 2 字符）
+// Tier 3: uris 或 username 子串命中
+// Tier 4: description / tags / slug / label 及可选扩展字段子串命中
+export function matchCredentialQueryTier(
+  query: string,
+  cred: Pick<CredentialMeta, 'slug' | 'label' | 'uris' | 'username' | 'description' | 'tags'>,
+  options?: CredentialQueryMatchOptions,
+): CredentialQueryMatchTier | null {
+  const full = query.trim().toLowerCase()
+  if (!full) return null
+  const tokens = full.split(/\s+/).filter(Boolean)
+  if (!tokens.length) return null
+
+  const slug = cred.slug.toLowerCase()
+  const label = cred.label.toLowerCase()
+  const uris = cred.uris.map((u) => u.toLowerCase())
+  const username = (cred.username ?? '').toLowerCase()
+  const description = (cred.description ?? '').toLowerCase()
+  const tags = cred.tags.map((tg) => tg.toLowerCase())
+  const extra =
+    options?.extraSearchText?.map((text) => text.toLowerCase()).filter((text) => text.length > 0) ??
+    []
+
+  let bestTokenTier: CredentialQueryMatchTier = 4
+  for (const token of tokens) {
+    let tier: CredentialQueryMatchTier | null = null
+    if (slug === token) {
+      tier = 1
+    } else if (label === token || (token.length >= 2 && label.startsWith(token))) {
+      tier = 2
+    } else if (
+      uris.some((u) => u.includes(token)) ||
+      (username !== '' && username.includes(token))
+    ) {
+      tier = 3
+    } else if (
+      slug.includes(token) ||
+      label.includes(token) ||
+      description.includes(token) ||
+      tags.some((tg) => tg.includes(token)) ||
+      extra.some((text) => text.includes(token))
+    ) {
+      tier = 4
+    }
+    if (tier === null) return null
+    if (tier < bestTokenTier) bestTokenTier = tier
+  }
+
+  if (slug === full) return 1
+  if (label === full || (full.length >= 2 && label.startsWith(full))) return 2
+  return bestTokenTier
+}

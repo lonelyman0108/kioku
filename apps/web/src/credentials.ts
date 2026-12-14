@@ -3,6 +3,7 @@ import {
   CredentialFieldName,
   CredentialSlug,
   localizeContractMessage,
+  matchCredentialQueryTier,
   normalizeSlugList,
   stripUrlCredentials,
   urlHasEmbeddedCredentials,
@@ -12,6 +13,13 @@ import {
   type CredentialMeta,
 } from '@kioku/contracts'
 
+import {
+  compareCredentialItems,
+  DEFAULT_CREDENTIAL_SORT,
+  defaultDirectionForCredentialSort,
+  type CredentialSortDirection,
+  type CredentialSortMode,
+} from './credentialSort'
 import { activeLocale, t } from './i18n'
 
 // 左侧场域筛选哨兵值，避开合法场域标识字符集，防止与真实场域重名
@@ -815,6 +823,24 @@ export function collectKnownCredentialTags(
   return normalizeSlugList(tags)
 }
 
+export {
+  compareCredentialItems,
+  CREDENTIAL_SORT_DIRECTIONS,
+  CREDENTIAL_SORT_MODES,
+  CREDENTIAL_SORT_STORAGE_KEY,
+  DEFAULT_CREDENTIAL_SORT,
+  defaultDirectionForCredentialSort,
+  loadCredentialSortPreference,
+  parseCredentialSortMode,
+  parseCredentialSortPreference,
+  saveCredentialSortPreference,
+  useCredentialSort,
+  type CredentialSortDirection,
+  type CredentialSortMode,
+  type CredentialSortPreference,
+  type EffectiveCredentialSortMode,
+} from './credentialSort'
+
 function matchesCredentialRealmFilter(
   item: Pick<CredentialMeta, 'allowedRealms'>,
   filter: string,
@@ -832,34 +858,43 @@ export function filterCredentialItems(
     tags: readonly string[]
     realms: readonly string[]
     query: string
+    sort?: CredentialSortMode
+    dir?: CredentialSortDirection
+    rankByRelevance?: boolean
   },
 ): CredentialMeta[] {
-  const q = filters.query.trim().toLowerCase()
-  return items.filter((item) => {
+  const q = filters.query.trim()
+  const sort = filters.sort ?? DEFAULT_CREDENTIAL_SORT
+  const dir = filters.dir ?? defaultDirectionForCredentialSort(sort)
+  const rankByRelevance = filters.rankByRelevance ?? true
+  const matched: Array<{ item: CredentialMeta; tier: number }> = []
+
+  for (const item of items) {
     if (filters.tags.length > 0 && !filters.tags.every((tag) => item.tags.includes(tag))) {
-      return false
+      continue
     }
     if (
       filters.realms.length > 0 &&
       !filters.realms.some((realm) => matchesCredentialRealmFilter(item, realm))
     ) {
-      return false
+      continue
     }
     if (q) {
-      const hay = [
-        item.label,
-        item.slug,
-        item.description ?? '',
-        item.username ?? '',
-        ...item.uris,
-        ...item.tags,
+      const extraSearchText = [
         ...(item.allowedRealms ?? []),
-        ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
+        ...item.fieldMeta.flatMap((f) => (f.label ? [f.name, f.label] : [f.name])),
       ]
-        .join(' ')
-        .toLowerCase()
-      if (!hay.includes(q)) return false
+      const tier = matchCredentialQueryTier(q, item, { extraSearchText })
+      if (tier === null) continue
+      matched.push({ item, tier: rankByRelevance ? tier : 0 })
+    } else {
+      matched.push({ item, tier: 0 })
     }
-    return true
+  }
+
+  matched.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier
+    return compareCredentialItems(a.item, b.item, sort, dir)
   })
+  return matched.map((entry) => entry.item)
 }
