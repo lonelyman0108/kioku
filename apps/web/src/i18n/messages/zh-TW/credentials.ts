@@ -42,7 +42,7 @@ export const zhTWCredentialsMessages = {
   'credentials.list.searchPlaceholder': '搜尋名稱、網址、使用者名稱或說明…',
   'credentials.list.searchAriaLabel': '搜尋憑證',
   'credentials.list.barAriaLabel': '憑證篩選與新建',
-  'credentials.sort.aria': '憑證清單排序',
+  'credentials.sort.aria': '憑證清單排序：{current}',
   'credentials.sort.relevance': '相關度',
   'credentials.sort.fieldUpdated': '更新時間',
   'credentials.sort.fieldUsed': '使用時間',

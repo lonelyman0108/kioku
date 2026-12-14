@@ -164,7 +164,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() =>
       :icon="triggerIcon"
       :trailing-icon="icons.chevronDown"
       :label="triggerLabel"
-      :aria-label="t('credentials.sort.aria')"
+      :aria-label="t('credentials.sort.aria', { current: triggerLabel })"
       class="shrink-0 whitespace-nowrap"
     />
   </UDropdownMenu>

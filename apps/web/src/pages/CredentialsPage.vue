@@ -37,15 +37,10 @@ import {
   collectKnownRealms,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
-  defaultDirectionForCredentialSort,
   filterCredentialItems,
   formatCredentialListMeta,
   formatCredentialRealmsSummary,
-  loadCredentialSortPreference,
-  saveCredentialSortPreference,
-  type CredentialSortDirection,
-  type CredentialSortPreference,
-  type EffectiveCredentialSortMode,
+  useCredentialSort,
 } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -93,47 +88,13 @@ const logActorFilter = ref<string>(CREDENTIAL_ACTOR_ALL)
 const logTargetFilter = ref<string>(CREDENTIAL_TARGET_ALL)
 const logNonOkOnly = ref(false)
 const searchInput = ref('')
-const savedSort = ref<CredentialSortPreference>(loadCredentialSortPreference())
-const useRelevanceInSearch = ref(true)
 const railOpen = ref(false)
 const filterOpen = ref(false)
 const sortOpen = ref(false)
 
 const isSearching = computed(() => searchInput.value.trim() !== '')
-const effectiveSort = computed<EffectiveCredentialSortMode>(() =>
-  isSearching.value && useRelevanceInSearch.value ? 'relevance' : savedSort.value.mode,
-)
-
-watch(isSearching, (nowSearching, wasSearching) => {
-  if (!wasSearching && nowSearching) {
-    useRelevanceInSearch.value = true
-  }
-})
-
-function selectSortMode(next: EffectiveCredentialSortMode) {
-  if (next === 'relevance') {
-    useRelevanceInSearch.value = true
-    return
-  }
-  const sameActive = effectiveSort.value === next
-  const nextPref: CredentialSortPreference = sameActive
-    ? { mode: next, dir: savedSort.value.dir === 'desc' ? 'asc' : 'desc' }
-    : { mode: next, dir: defaultDirectionForCredentialSort(next) }
-  savedSort.value = nextPref
-  saveCredentialSortPreference(nextPref)
-  if (isSearching.value) {
-    useRelevanceInSearch.value = false
-  }
-}
-
-function selectSortDirection(dir: CredentialSortDirection) {
-  const nextPref: CredentialSortPreference = { mode: savedSort.value.mode, dir }
-  savedSort.value = nextPref
-  saveCredentialSortPreference(nextPref)
-  if (isSearching.value) {
-    useRelevanceInSearch.value = false
-  }
-}
+const { savedSort, effectiveSort, selectSortMode, selectSortDirection } =
+  useCredentialSort(isSearching)
 
 watch(knownTags, (tags) => {
   if (!tagFilters.value.length) return
@@ -449,7 +410,8 @@ function onCancelForm() {
   mode.value = 'read'
   if (wasNew || routeNewFlag.value) {
     const fallbackSlug =
-      selectedCred.value?.slug ?? (!isPhone.value ? (items.value[0]?.slug ?? null) : null)
+      selectedCred.value?.slug ??
+      (!isPhone.value ? (filteredItems.value[0]?.slug ?? items.value[0]?.slug ?? null) : null)
     void router.replace(withQuery({ new: null, kind: null, id: fallbackSlug }))
   }
 }

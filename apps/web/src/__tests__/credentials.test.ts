@@ -1,5 +1,6 @@
 import type { CredentialMeta } from '@kioku/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
 
 import {
   buildCredentialSortMenuItems,
@@ -38,6 +39,7 @@ import {
   selectReadDisplayFields,
   splitCredentialUrls,
   stripDisplayUrlUserinfo,
+  useCredentialSort,
   validateCredentialCreateForm,
   validateCredentialEditRows,
   validateUnifiedCreateForm,
@@ -681,6 +683,22 @@ describe('凭据列表排序与搜索相关度排序', () => {
     const tieB = makeCred({ slug: 'beta', label: 'B', updatedAt: '2026-12-10T00:00:00.000Z' })
     expect(compareCredentialItems(tieA, tieB, 'updated', 'desc')).toBeLessThan(0)
     expect(compareCredentialItems(tieB, tieA, 'used', 'asc')).toBeGreaterThan(0)
+
+    // 两条从未使用的凭据在 used:asc / used:desc 下分别按 updatedAt 同向次级排序
+    const unusedOlder = makeCred({
+      slug: 'unused-a',
+      label: 'Unused A',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      lastUsedAt: null,
+    })
+    const unusedNewer = makeCred({
+      slug: 'unused-b',
+      label: 'Unused B',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+      lastUsedAt: null,
+    })
+    expect(compareCredentialItems(unusedNewer, unusedOlder, 'used', 'desc')).toBeLessThan(0)
+    expect(compareCredentialItems(unusedOlder, unusedNewer, 'used', 'asc')).toBeLessThan(0)
   })
 
   it('搜索态支持按四档相关度排序，也支持手动改选其他排序方式覆盖相关度，并兼容场域与字段名检索', () => {
@@ -774,6 +792,86 @@ describe('凭据列表排序与搜索相关度排序', () => {
     expect(() =>
       saveCredentialSortPreference({ mode: 'slug', dir: 'desc' }, brokenStorage),
     ).not.toThrow()
+
+    // 模拟隐私模式或沙箱 iframe 中读取 window.localStorage getter 本身抛 SecurityError
+    const origWindow = globalThis.window
+    const lockedWindow = {}
+    Object.defineProperty(lockedWindow, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError')
+      },
+    })
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: lockedWindow,
+    })
+    try {
+      expect(loadCredentialSortPreference()).toEqual({ mode: 'updated', dir: 'desc' })
+      expect(() => saveCredentialSortPreference({ mode: 'used', dir: 'asc' })).not.toThrow()
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: origWindow,
+      })
+    }
+  })
+
+  it('useCredentialSort 状态机正确处理重复点击翻转、搜索态自动切换相关度与手动覆盖持久化', async () => {
+    const map = new Map<string, string>()
+    const fakeStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+    const searching = ref(false)
+    const state = useCredentialSort(searching, fakeStorage)
+
+    expect(state.effectiveSort.value).toBe('updated')
+    expect(state.savedSort.value).toEqual({ mode: 'updated', dir: 'desc' })
+
+    // 重复点击当前字段翻转方向并持久化
+    state.selectSortMode('updated')
+    expect(state.savedSort.value).toEqual({ mode: 'updated', dir: 'asc' })
+    expect(map.get(CREDENTIAL_SORT_STORAGE_KEY)).toBe('updated:asc')
+
+    // 切换字段重置为该字段默认方向
+    state.selectSortMode('slug')
+    expect(state.savedSort.value).toEqual({ mode: 'slug', dir: 'asc' })
+
+    // 进入搜索态自动切到相关度，不改写已保存偏好
+    searching.value = true
+    await nextTick()
+    expect(state.effectiveSort.value).toBe('relevance')
+    expect(state.savedSort.value).toEqual({ mode: 'slug', dir: 'asc' })
+
+    // 搜索态手动改选具体字段：立即覆盖相关度并写入偏好
+    state.selectSortMode('used')
+    expect(state.effectiveSort.value).toBe('used')
+    expect(state.savedSort.value).toEqual({ mode: 'used', dir: 'desc' })
+    expect(map.get(CREDENTIAL_SORT_STORAGE_KEY)).toBe('used:desc')
+
+    // 搜索态切换方向
+    state.selectSortDirection('asc')
+    expect(state.savedSort.value).toEqual({ mode: 'used', dir: 'asc' })
+
+    // 切回相关度保留偏好不变
+    state.selectSortMode('relevance')
+    expect(state.effectiveSort.value).toBe('relevance')
+    expect(state.savedSort.value).toEqual({ mode: 'used', dir: 'asc' })
+
+    // 清空搜索回落到偏好，再次进入搜索自动恢复相关度
+    state.selectSortMode('used')
+    expect(state.effectiveSort.value).toBe('used')
+    searching.value = false
+    await nextTick()
+    expect(state.effectiveSort.value).toBe('used')
+    searching.value = true
+    await nextTick()
+    expect(state.effectiveSort.value).toBe('relevance')
   })
 
   it('排序菜单项构建在常规态与搜索态输出预期字段组、方向组、图标与回调', () => {
