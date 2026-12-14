@@ -405,7 +405,8 @@ describe('模型快速配置与引导纯逻辑', () => {
     )
   })
 
-  it('编辑页整理菜单在无对话模型时给出可点击的配置入口而非空菜单', () => {
+  it('编辑页整理菜单在无对话模型时保留置灰动作并附可点击的配置入口，无嵌入时标注基础匹配', () => {
+    setLocalePreference('zh-CN')
     const noBoth = buildEditorOrganizeMenuItems({
       hasChatModel: false,
       hasEmbeddingModel: false,
@@ -413,8 +414,10 @@ describe('模型快速配置与引导纯逻辑', () => {
       onTidy: () => undefined,
       onCrossCheck: () => undefined,
     })
-    expect(noBoth).toHaveLength(1)
-    expect(noBoth[0]![1]).toMatchObject({ to: settingsRoute('models') })
+    expect(noBoth).toHaveLength(2)
+    expect(noBoth[0]).toHaveLength(3)
+    expect(noBoth[0]!.every((item) => item.disabled === true)).toBe(true)
+    expect(noBoth[1]![1]).toMatchObject({ to: settingsRoute('models') })
 
     const noChatOnly = buildEditorOrganizeMenuItems({
       hasChatModel: false,
@@ -423,8 +426,21 @@ describe('模型快速配置与引导纯逻辑', () => {
       onTidy: () => undefined,
       onCrossCheck: () => undefined,
     })
-    expect(noChatOnly).toHaveLength(1)
-    expect(noChatOnly[0]![1]).toMatchObject({ to: settingsRoute('routing') })
+    expect(noChatOnly).toHaveLength(2)
+    expect(noChatOnly[1]![1]).toMatchObject({ to: settingsRoute('routing') })
+
+    const chatNoEmbed = buildEditorOrganizeMenuItems({
+      hasChatModel: true,
+      hasEmbeddingModel: false,
+      onRefine: () => undefined,
+      onTidy: () => undefined,
+      onCrossCheck: () => undefined,
+    })
+    expect(chatNoEmbed).toHaveLength(1)
+    expect(chatNoEmbed[0]![2]).toMatchObject({
+      disabled: false,
+      description: '基础匹配：当前按双链、同项目与全文匹配',
+    })
   })
 })
 
@@ -825,16 +841,26 @@ describe('初始化三步条、模型引导页与分级提示渲染', () => {
       hasChatModel: false,
       hasEmbeddingModel: false,
     })
-    expect(bothMissing).toContain('尚未配置对话与嵌入模型')
+    expect(bothMissing).toContain('当前以基础模式运行')
+    expect(bothMissing).toContain('托管凭据')
     expect(bothMissing).toContain('前往配置')
     expect(bothMissing).toContain('暂不提醒')
+
+    const noCreds = await renderSsr(MemoriesModelsNotice, {
+      meLoaded: true,
+      hasChatModel: false,
+      hasEmbeddingModel: false,
+      credentialsEnabled: false,
+    })
+    expect(noCreds).toContain('当前以基础模式运行')
+    expect(noCreds).not.toContain('托管凭据')
 
     const oneConfigured = await renderSsr(MemoriesModelsNotice, {
       meLoaded: true,
       hasChatModel: true,
       hasEmbeddingModel: false,
     })
-    expect(oneConfigured).not.toContain('尚未配置对话与嵌入模型')
+    expect(oneConfigured).not.toContain('当前以基础模式运行')
 
     const organizeNoEmbed = await renderSsr(OrganizeModelNotice, {
       meLoaded: true,
@@ -842,7 +868,8 @@ describe('初始化三步条、模型引导页与分级提示渲染', () => {
       hasEmbeddingModel: false,
       modelConfigTab: 'routing',
     })
-    expect(organizeNoEmbed).toContain('1024 维向量索引')
+    expect(organizeNoEmbed).toContain('跨记忆整理仍可基于双链、同项目与全文运行')
     expect(organizeNoEmbed).toContain('前往配置')
+    expect(organizeNoEmbed).toContain('暂不提醒')
   })
 })

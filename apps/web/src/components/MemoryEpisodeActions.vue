@@ -14,10 +14,34 @@ export interface EditorOrganizeMenuInput {
 }
 
 export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): DropdownMenuItem[][] {
+  const actions: DropdownMenuItem[] = [
+    {
+      label: t('memories.editor.actionRevise'),
+      icon: icons.sparkles,
+      disabled: !input.hasChatModel,
+      onSelect: input.onRefine,
+    },
+    {
+      label: t('memories.editor.actionTidy'),
+      icon: icons.tidy,
+      disabled: !input.hasChatModel,
+      onSelect: input.onTidy,
+    },
+    {
+      label: t('memories.editor.actionCrossCheck'),
+      icon: icons.links,
+      disabled: !input.hasChatModel,
+      ...(input.hasChatModel && !input.hasEmbeddingModel
+        ? { description: t('memories.editor.actionCrossCheckBasicDesc') }
+        : {}),
+      onSelect: input.onCrossCheck,
+    },
+  ]
   if (!input.hasChatModel) {
     return [
+      actions,
       [
-        { type: 'label', label: t('memories.editor.needChatModel') },
+        { type: 'label', label: t('memories.editor.needChatModelGroup') },
         {
           label: t('memories.editor.goConfigModels'),
           icon: icons.models,
@@ -26,17 +50,7 @@ export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): Dr
       ],
     ]
   }
-  return [
-    [
-      { label: t('memories.editor.actionRevise'), icon: icons.sparkles, onSelect: input.onRefine },
-      { label: t('memories.editor.actionTidy'), icon: icons.tidy, onSelect: input.onTidy },
-      {
-        label: t('memories.editor.actionCrossCheck'),
-        icon: icons.links,
-        onSelect: input.onCrossCheck,
-      },
-    ],
-  ]
+  return [actions]
 }
 
 export interface EpisodeOrganizeMenuInput {

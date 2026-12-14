@@ -160,10 +160,13 @@ export const enMemoriesEditorMessages = {
     'Promote to formal memory, organize now, or mark organized',
   'memories.editor.episodeOrganizeMenuTitle': 'Organize now or mark organized',
   'memories.editor.needChatModel': 'Configure a chat model in Settings first',
+  'memories.editor.needChatModelGroup': 'Requires an organize chat model',
   'memories.editor.goConfigModels': 'Configure models',
   'memories.editor.actionRevise': 'Revise with instructions',
   'memories.editor.actionTidy': 'Tidy this memory',
   'memories.editor.actionCrossCheck': 'Dedupe & link',
+  'memories.editor.actionCrossCheckBasicDesc':
+    'Basic match: using wiki links, project, and full-text only',
   'memories.editor.more': 'More',
   'memories.editor.moreActionsAria': 'More actions',
   'memories.editor.promoteEpisode': 'Promote to formal memory',
