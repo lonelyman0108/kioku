@@ -8,6 +8,7 @@ import {
   type Locale,
 } from '@kioku/contracts'
 
+import { scrubAutoCaptureText } from '../credential/secretScrubber'
 import type { Db } from '../db/client'
 import { getEnvDefaultLocale, loadInstanceLocale, t } from '../i18n'
 import { stripThinkTags, type ChatMessage } from '../models/client'
@@ -299,13 +300,27 @@ function cleanUsedShortIds(raw: unknown): string[] {
   return out
 }
 
-export function cleanEpisodeSignalList(raw: unknown): string[] {
+export const REDACTED_ONLY_SIGNAL_RE = /^(?:\[REDACTED_(?:CREDENTIAL|SECRET)\]|[\s\p{P}\p{S}])+$/u
+
+export function isRedactedOnlyText(text: string): boolean {
+  const trimmed = text.trim()
+  return !trimmed || REDACTED_ONLY_SIGNAL_RE.test(trimmed)
+}
+
+export function cleanEpisodeSignalList(
+  raw: unknown,
+  options?: { scrubSecrets?: boolean },
+): string[] {
   if (!Array.isArray(raw)) return []
+  const scrub = options?.scrubSecrets === true
   const seen = new Set<string>()
   const out: string[] = []
   for (const item of raw) {
     if (typeof item !== 'string') continue
-    const clean = clipChars(oneLine(item), EPISODE_SIGNAL_ITEM_MAX_CHARS).trim()
+    // 先对未截断原文完成脱敏并过滤纯占位符项，避免跨长度边界截断导致 JWT/URI/LRU 漏洗或占位符截半逃逸
+    const prepared = scrub ? scrubAutoCaptureText(item) : item
+    if (scrub && isRedactedOnlyText(prepared)) continue
+    const clean = clipChars(oneLine(prepared), EPISODE_SIGNAL_ITEM_MAX_CHARS).trim()
     const key = clean.toLowerCase()
     if (!clean || seen.has(key)) continue
     seen.add(key)
@@ -315,10 +330,16 @@ export function cleanEpisodeSignalList(raw: unknown): string[] {
   return out
 }
 
+export function scrubEpisodeSignalList(items: readonly string[]): string[] {
+  return cleanEpisodeSignalList(items, { scrubSecrets: true })
+}
+
 export function evaluateEpisodeResponse(
   raw: string,
   locale: Locale = DEFAULT_LOCALE,
+  options?: { scrubSecrets?: boolean },
 ): EpisodeParseResult {
+  const scrub = options?.scrubSecrets === true
   const cleaned = stripThinkTags(raw)
   const first = cleaned.indexOf('{')
   const last = cleaned.lastIndexOf('}')
@@ -338,10 +359,12 @@ export function evaluateEpisodeResponse(
   if (typeof rec.summary !== 'string') {
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingSummary') }
   }
-  const facts = cleanEpisodeSignalList(rec.facts)
-  const directives = cleanEpisodeSignalList(rec.directives)
+  const facts = cleanEpisodeSignalList(rec.facts, { scrubSecrets: scrub })
+  const directives = cleanEpisodeSignalList(rec.directives, { scrubSecrets: scrub })
   const usedShortIds = cleanUsedShortIds(rec.used_short_ids ?? rec.usedShortIds)
-  let summary = clipChars(rec.summary.trim(), MAX_SUMMARY_CHARS)
+  const rawSummary = scrub ? scrubAutoCaptureText(rec.summary) : rec.summary
+  const filteredSummary = scrub && isRedactedOnlyText(rawSummary) ? '' : rawSummary.trim()
+  let summary = clipChars(filteredSummary, MAX_SUMMARY_CHARS).trim()
   if (!summary && !facts.length && !directives.length) {
     return usedShortIds.length ? { status: 'empty', usedShortIds } : { status: 'empty' }
   }
@@ -351,10 +374,12 @@ export function evaluateEpisodeResponse(
       MAX_SUMMARY_CHARS,
     )
   }
-  const title =
-    typeof rec.title === 'string' && rec.title.trim()
-      ? clipChars(inlineText(rec.title), ENTRY_TITLE_MAX)
-      : clipChars(inlineText(summary), 48)
+  const rawTitle =
+    typeof rec.title === 'string' ? (scrub ? scrubAutoCaptureText(rec.title) : rec.title) : ''
+  const filteredTitle = scrub && isRedactedOnlyText(rawTitle) ? '' : rawTitle.trim()
+  const title = filteredTitle
+    ? clipChars(inlineText(filteredTitle), ENTRY_TITLE_MAX)
+    : clipChars(inlineText(summary), 48)
   return {
     status: 'summary',
     data: {

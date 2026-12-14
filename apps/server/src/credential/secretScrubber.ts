@@ -21,7 +21,13 @@ const PEM_META_HEADER_RE =
   /^(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash):[^\r\n"\\]{1,120}/i
 const PEM_BASE64_RUN_RE = /^[A-Za-z0-9+/=]+/
 const PEM_BASE64_VALID_RE = /^[A-Za-z0-9+/]+={0,2}$/
-const PEM_CONT_BLOCKED_NEXT_RE = /^[_:.-]/
+const ASCII_ALNUM_RE = /[A-Za-z0-9]/
+
+interface RedactSpan {
+  start: number
+  end: number
+  kind: 'credential' | 'secret'
+}
 
 const PEM_BEGIN_RE = /-{3,}\s*BEGIN(?:\s+[A-Z0-9-]+)*\s*-{3,}/i
 const PEM_END_RE = /-{3,}\s*END(?:\s+[A-Z0-9-]+)*\s*-{3,}/i
@@ -174,12 +180,9 @@ export function recordScrubSecrets(
   }
 }
 
-function scrubWithLru(
-  text: string,
-  replacement: string,
-  nowMs: number = Date.now(),
-): { text: string; matched: boolean } {
-  if (!text || secretCache.size === 0) return { text, matched: false }
+// 在原始文本上按长串优先收集不重叠的托管凭据命中区间，避免改写文本干扰高置信模式/PEM 边界识别
+function collectLruSpans(text: string, nowMs: number = Date.now()): RedactSpan[] {
+  if (!text || secretCache.size === 0) return []
   const active: string[] = []
   for (const [value, expiresAt] of secretCache) {
     if (expiresAt <= nowMs) {
@@ -188,29 +191,50 @@ function scrubWithLru(
     }
     active.push(value)
   }
-  if (!active.length) return { text, matched: false }
-  // 长串优先替换，避免短子串抢先破坏完整连接串或令牌的精确匹配
+  if (!active.length) return []
   active.sort((a, b) => b.length - a.length)
-  let out = text
-  let matched = false
+
+  const taken: RedactSpan[] = []
   for (const secret of active) {
-    if (out.includes(secret)) {
-      out = out.replaceAll(secret, replacement)
-      matched = true
+    let pos = text.indexOf(secret)
+    while (pos !== -1) {
+      const end = pos + secret.length
+      let overlapEnd = -1
+      for (const span of taken) {
+        if (span.start < end && pos < span.end) {
+          if (span.end > overlapEnd) overlapEnd = span.end
+        }
+      }
+      if (overlapEnd === -1) {
+        taken.push({ start: pos, end, kind: 'credential' })
+        pos = text.indexOf(secret, end)
+      } else {
+        pos = text.indexOf(secret, Math.max(pos + 1, overlapEnd))
+      }
     }
   }
-  return { text: out, matched }
+  taken.sort((a, b) => a.start - b.start)
+  return taken
+}
+
+// 区分标识符连接与标点/截断：阻断 foo_bar / foo:bar / foo.bar / foo-bar，放行句末 .、省略号 ... 与截断尾标 -----END
+function isIdentifierContinuation(text: string, idx: number): boolean {
+  const ch = text[idx]
+  if (!ch) return false
+  if (ch === '_' || ch === ':') return true
+  if (ch === '.' || ch === '-') {
+    return ASCII_ALNUM_RE.test(text[idx + 1] ?? '')
+  }
+  return false
 }
 
 function isUnclosedPemBodyChunk(token: string, hasBody: boolean): boolean {
   if (!PEM_BASE64_VALID_RE.test(token)) return false
   if (token.length >= SCRUB_PEM_LINE_MIN_LENGTH) return true
   if (!hasBody || token.length < 4) return false
-  return (
-    token.endsWith('=') ||
-    (/[A-Z]/.test(token) && /[a-z0-9+/]/.test(token)) ||
-    /[0-9+/]/.test(token)
-  )
+  if (token.endsWith('=') || /[+/]/.test(token)) return true
+  if (/[A-Za-z]/.test(token) && /[0-9]/.test(token)) return true
+  return /[A-Z]/.test(token.slice(1)) && /[a-z]/.test(token)
 }
 
 // 仅在缺失 END 尾标的截断 PEM 上延伸覆盖后续连续 PEM 头与 Base64 主体（含 JSON 字面 \n 换行）
@@ -222,28 +246,33 @@ function extendUnclosedPemEnd(text: string, headerEnd: number): number {
 
   while (cursor < limit) {
     const sepStart = cursor
-    let crossedNewline = false
+    let newlineCount = 0
     while (cursor < limit) {
       const ch = text[cursor]
-      if (ch === '\n' || ch === '\r') {
-        crossedNewline = true
+      if (ch === '\r') {
+        newlineCount += 1
+        cursor += text[cursor + 1] === '\n' ? 2 : 1
+      } else if (ch === '\n') {
+        newlineCount += 1
         cursor += 1
       } else if (ch === ' ' || ch === '\t') {
         cursor += 1
       } else if (text.startsWith('\\r\\n', cursor)) {
-        crossedNewline = true
+        newlineCount += 1
         cursor += 4
       } else if (text.startsWith('\\n', cursor)) {
-        crossedNewline = true
+        newlineCount += 1
         cursor += 2
       } else {
         break
       }
     }
-    if (cursor === sepStart || cursor >= limit) break
+    if (cursor >= limit) break
+    if (hasBody && newlineCount >= 2) break
+    if (cursor === sepStart && cursor !== headerEnd) break
 
     const rest = text.slice(cursor, limit)
-    if (!hasBody && crossedNewline) {
+    if (!hasBody && newlineCount > 0) {
       const meta = PEM_META_HEADER_RE.exec(rest)
       if (meta) {
         cursor += meta[0].length
@@ -255,57 +284,81 @@ function extendUnclosedPemEnd(text: string, headerEnd: number): number {
     const run = PEM_BASE64_RUN_RE.exec(rest)
     if (!run) break
     const token = run[0]
-    const nextChar = text[cursor + token.length]
-    if (nextChar && PEM_CONT_BLOCKED_NEXT_RE.test(nextChar)) break
+    if (isIdentifierContinuation(text, cursor + token.length)) break
     if (!isUnclosedPemBodyChunk(token, hasBody)) break
     cursor += token.length
     lastEnd = cursor
     hasBody = true
+    if (token.length < SCRUB_PEM_LINE_MIN_LENGTH || token.endsWith('=')) break
   }
   return lastEnd
 }
 
-function replaceSecretPatternSpans(
-  text: string,
-  replacement: string,
-): { text: string; matched: boolean } {
+function collectPatternSpans(text: string): RedactSpan[] {
   const hits = findSecretMatches(text)
-  if (!hits.length) return { text, matched: false }
-
-  const spans: Array<{ start: number; end: number }> = []
-  for (const hit of hits) {
-    const end =
+  if (!hits.length) return []
+  return hits.map((hit) => ({
+    start: hit.start,
+    end:
       hit.label === '私钥块' && !hit.match.includes('-----END ')
         ? extendUnclosedPemEnd(text, hit.end)
-        : hit.end
-    const prev = spans.at(-1)
-    if (prev && hit.start <= prev.end) {
-      if (end > prev.end) prev.end = end
+        : hit.end,
+    kind: 'secret',
+  }))
+}
+
+function mergeRedactSpans(lruSpans: RedactSpan[], patternSpans: RedactSpan[]): RedactSpan[] {
+  if (!lruSpans.length && !patternSpans.length) return []
+  const all = [...lruSpans, ...patternSpans].sort(
+    (a, b) => a.start - b.start || b.end - a.end || (a.kind === 'credential' ? -1 : 1),
+  )
+  const merged: RedactSpan[] = []
+  for (const item of all) {
+    const prev = merged.at(-1)
+    if (prev && item.start < prev.end) {
+      if (item.end > prev.end) {
+        prev.end = item.end
+        if (prev.kind !== 'credential' || item.kind !== 'credential') {
+          prev.kind = 'secret'
+        }
+      }
     } else {
-      spans.push({ start: hit.start, end })
+      merged.push({ ...item })
     }
   }
+  return merged
+}
 
+function applyRedactSpans(
+  text: string,
+  spans: readonly RedactSpan[],
+  replacementFor: (kind: RedactSpan['kind']) => string,
+): string {
+  if (!spans.length) return text
   const chunks: string[] = []
   let cursor = 0
   for (const span of spans) {
     chunks.push(text.slice(cursor, span.start))
-    chunks.push(replacement)
+    chunks.push(replacementFor(span.kind))
     cursor = span.end
   }
   chunks.push(text.slice(cursor))
-  return { text: chunks.join(''), matched: true }
+  return chunks.join('')
 }
 
 export function scrubTurnText(text: string, nowMs: number = Date.now()): string {
-  return scrubWithLru(text, SCRUB_REPLACEMENT, nowMs).text
+  if (!text) return text
+  const spans = collectLruSpans(text, nowMs)
+  return applyRedactSpans(text, spans, () => SCRUB_REPLACEMENT)
 }
 
-// 自动捕获链路双层脱敏：先按托管凭据短 TTL LRU 精确回洗，再对高置信密钥模式做确定性替换
+// 自动捕获链路双通道脱敏：在原文上并行收集托管凭据 LRU 与高置信密钥模式区间，合并重叠后一次替换
 export function scrubAutoCaptureText(text: string, nowMs: number = Date.now()): string {
   if (!text) return text
-  const afterLru = scrubWithLru(text, SCRUB_REPLACEMENT, nowMs).text
-  return replaceSecretPatternSpans(afterLru, SECRET_PATTERN_REPLACEMENT).text
+  const merged = mergeRedactSpans(collectLruSpans(text, nowMs), collectPatternSpans(text))
+  return applyRedactSpans(text, merged, (kind) =>
+    kind === 'credential' ? SCRUB_REPLACEMENT : SECRET_PATTERN_REPLACEMENT,
+  )
 }
 
 // 查询嵌入出站前清洗：在有界扫描窗口内先剥离托管凭据与高置信密钥再截断，未命中时原样截断不改普通查询
@@ -317,12 +370,14 @@ export function prepareEmbeddingQuery(
   const trimmed = rawQuery.trim()
   if (!trimmed) return { query: '', redacted: false }
   const scanWindow = trimmed.slice(0, QUERY_SCRUB_SCAN_MAX_CHARS)
-  const afterLru = scrubWithLru(scanWindow, ' ', nowMs)
-  const afterPatterns = replaceSecretPatternSpans(afterLru.text, ' ')
-  if (!afterLru.matched && !afterPatterns.matched) {
+  const merged = mergeRedactSpans(
+    collectLruSpans(scanWindow, nowMs),
+    collectPatternSpans(scanWindow),
+  )
+  if (!merged.length) {
     return { query: trimmed.slice(0, maxChars), redacted: false }
   }
-  const cleaned = afterPatterns.text
+  const cleaned = applyRedactSpans(scanWindow, merged, () => ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]*\n[ \t]*/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

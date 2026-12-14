@@ -1,10 +1,4 @@
-import {
-  ENTRY_TITLE_MAX,
-  EPISODE_SIGNAL_ITEM_MAX_CHARS,
-  normalizeSlugList,
-  parseEpisodeSignals,
-  type Locale,
-} from '@kioku/contracts'
+import { normalizeSlugList, parseEpisodeSignals, type Locale } from '@kioku/contracts'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import { resolveAllowedRealmsWithFocus, type AccessScope } from '../access/scope'
@@ -16,7 +10,6 @@ import { t } from '../i18n'
 import type { EntryService } from '../memory/service'
 import { chatComplete, type ChatMessage, type ModelConnection } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
-import { clipChars, inlineText } from '../recall/text'
 import type { BufferedBucket } from './buffer'
 import { detectDirectiveConflicts, type DetectDirectiveConflictsParams } from './directiveConflict'
 import { buildSemanticRepairMessages } from './dreamPrompt'
@@ -24,8 +17,8 @@ import {
   buildEpisodeMessages,
   buildRollingEpisodeMessages,
   evaluateEpisodeResponse,
-  MAX_SUMMARY_CHARS,
   safeLoadInstanceLocale,
+  scrubEpisodeSignalList,
   type EpisodeParseResult,
   type EpisodePromptContext,
 } from './prompt'
@@ -67,8 +60,10 @@ const TRIVIAL_ACK_TEXT_RE = new RegExp(
 )
 const SUBSTANTIVE_REPLY_HINT_RE = /```|:\/\/|\[\[m-[2-9a-hjkmnp-tv-z]{6,8}|\{\{cred:/i
 
+const REDACTED_TOKEN_RE = /\[REDACTED_(?:CREDENTIAL|SECRET)\]/g
+
 function countEffectiveChars(text: string): number {
-  return text.replace(TRIVIAL_NON_MEANINGFUL_RE, '').length
+  return text.replace(REDACTED_TOKEN_RE, '').replace(TRIVIAL_NON_MEANINGFUL_RE, '').length
 }
 
 function isPureAckOrGreetingText(text: string): boolean {
@@ -112,68 +107,6 @@ interface TurnGroup {
 const EXTRACT_CHAT_TIMEOUT_MS = 90_000
 const EXTRACT_HTTP_MAX_RETRIES = 1
 const EXTRACT_HTTP_RETRY_BASE_MS = 2_000
-const REDACTED_ONLY_SIGNAL_RE = /^(?:\[REDACTED_(?:CREDENTIAL|SECRET)\]|[\s\p{P}\p{S}])+$/u
-
-function scrubEpisodeSignalList(items: readonly string[]): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const item of items) {
-    const scrubbed = clipChars(
-      scrubAutoCaptureText(item).trim(),
-      EPISODE_SIGNAL_ITEM_MAX_CHARS,
-    ).trim()
-    if (!scrubbed || REDACTED_ONLY_SIGNAL_RE.test(scrubbed)) continue
-    const key = scrubbed.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(scrubbed)
-  }
-  return out
-}
-
-// 输出端确定性脱敏兜底：在写库、信号嵌入与指令冲突检测前统一净化，若清洗后无有效内容则降级为空摘要
-function sanitizeEvaluatedEpisode(
-  evaluated: EpisodeParseResult,
-  locale: Locale,
-): EpisodeParseResult {
-  if (evaluated.status !== 'summary') return evaluated
-  const facts = scrubEpisodeSignalList(evaluated.data.facts)
-  const directives = scrubEpisodeSignalList(evaluated.data.directives)
-  const rawSummary = clipChars(
-    scrubAutoCaptureText(evaluated.data.summary).trim(),
-    MAX_SUMMARY_CHARS,
-  ).trim()
-  let summary = rawSummary && !REDACTED_ONLY_SIGNAL_RE.test(rawSummary) ? rawSummary : ''
-  if (!summary && !facts.length && !directives.length) {
-    return evaluated.data.usedShortIds?.length
-      ? { status: 'empty', usedShortIds: evaluated.data.usedShortIds }
-      : { status: 'empty' }
-  }
-  if (!summary) {
-    summary = clipChars(
-      [...directives, ...facts].join(t(locale, 'agent.dream.semiSep')),
-      MAX_SUMMARY_CHARS,
-    )
-  }
-  const rawTitle = clipChars(
-    scrubAutoCaptureText(evaluated.data.title).trim(),
-    ENTRY_TITLE_MAX,
-  ).trim()
-  const title =
-    rawTitle && !REDACTED_ONLY_SIGNAL_RE.test(rawTitle)
-      ? rawTitle
-      : clipChars(inlineText(summary), 48)
-  return {
-    status: 'summary',
-    data: {
-      ...evaluated.data,
-      title,
-      summary,
-      facts,
-      directives,
-    },
-  }
-}
 
 async function recordAttributionFailOpen(
   db: Db,
@@ -233,7 +166,7 @@ async function callFastEpisodeModel(
     callContext: baseCallContext,
     locale,
   })
-  let evaluated = evaluateEpisodeResponse(result.content, locale)
+  let evaluated = evaluateEpisodeResponse(result.content, locale, { scrubSecrets: true })
   if (evaluated.status === 'invalid' && !signal?.aborted) {
     const repairMessages = buildSemanticRepairMessages(
       messages,
@@ -251,9 +184,9 @@ async function callFastEpisodeModel(
       callContext: { ...baseCallContext, subStage: 'repair_json' },
       locale,
     })
-    evaluated = evaluateEpisodeResponse(retryResult.content, locale)
+    evaluated = evaluateEpisodeResponse(retryResult.content, locale, { scrubSecrets: true })
   }
-  return sanitizeEvaluatedEpisode(evaluated, locale)
+  return evaluated
 }
 
 // 从指定缓冲桶按 (sessionId, realms) 严格安全拆组生成或滚动更新会话摘要（episode），并同事务清理已消费轮次
@@ -494,12 +427,14 @@ export async function extractEpisodeBatch(
 
     if (anchor) {
       const existingSignals = parseEpisodeSignals(anchor.disclosure)
+      const scrubbedExistingFacts = scrubEpisodeSignalList(existingSignals.facts)
+      const scrubbedExistingDirectives = scrubEpisodeSignalList(existingSignals.directives)
       const rollingMessages = buildRollingEpisodeMessages(
         {
           title: scrubAutoCaptureText(anchor.title),
           summary: scrubAutoCaptureText(anchor.content),
-          facts: existingSignals.facts.map((item) => scrubAutoCaptureText(item)),
-          directives: existingSignals.directives.map((item) => scrubAutoCaptureText(item)),
+          facts: scrubbedExistingFacts,
+          directives: scrubbedExistingDirectives,
         },
         scrubbedRows,
         promptContext,
@@ -564,7 +499,7 @@ export async function extractEpisodeBatch(
           entryService.enqueueEmbed(committed.row.id)
         }
         if (!hasMissingScopeKey && groupScopes.length > 0 && !signal?.aborted) {
-          const existingSet = new Set(existingSignals.directives.map((d) => d.trim().toLowerCase()))
+          const existingSet = new Set(scrubbedExistingDirectives.map((d) => d.trim().toLowerCase()))
           const newDirectives = evaluated.data.directives.filter(
             (d) => !existingSet.has(d.trim().toLowerCase()),
           )

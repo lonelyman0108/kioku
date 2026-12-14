@@ -1,4 +1,4 @@
-import { parseEpisodeSignals, RecallResponse } from '@kioku/contracts'
+import { parseEpisodeSignals, RecallResponse, serializeEpisodeSignals } from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -219,12 +219,20 @@ describe.skipIf(!testDatabaseUrl)('自动捕获与查询嵌入出站密钥保护
       expect(snapshotDump).not.toContain(secret)
     }
 
-    // 3. 存量含明文的滚动锚点在后续滚动重写时，出站提示词与重写结果同样零明文
+    // 3. 存量含明文（含 disclosure 历史事实/指令与后入 LRU 口令）的滚动锚点在滚动重写后，出站、落盘与信号向量全部零明文
     const legacyAnchorKey = ['ghp', 'LegacyAnchorToken1234567890abcd'].join('_')
+    const lateAnchorVaultSecret = 'LateAnchor#VaultPass2026'
     await database.db
       .update(entries)
-      .set({ content: `历史遗留 ${legacyAnchorKey}` })
+      .set({
+        content: `历史遗留 ${legacyAnchorKey}`,
+        disclosure: serializeEpisodeSignals({
+          facts: [`历史锚点残留配置 ${legacyAnchorKey}`, `历史锚点口令 ${lateAnchorVaultSecret}`],
+          directives: [legacyAnchorKey, lateAnchorVaultSecret],
+        }),
+      })
       .where(eq(entries.id, episodeRow!.id))
+    recordScrubSecrets([lateAnchorVaultSecret])
     fakeAi.requests.length = 0
     await bufferTurn(deps, keyPrincipal, {
       event: 'turn.end',
@@ -247,13 +255,28 @@ describe.skipIf(!testDatabaseUrl)('自动捕获与查询嵌入出站密钥保护
       projectSlug: 'kioku',
       sessionId: 'sess-secret-guard',
     })
-    expect(JSON.stringify(fakeAi.requests)).not.toContain(legacyAnchorKey)
+    await embedEntryIds(database.db, masterKey, [episodeRow!.id])
+    const rollingOutbound = JSON.stringify(fakeAi.requests)
+    expect(fakeAi.requests.some((r) => r.path.endsWith('/embeddings'))).toBe(true)
+    expect(rollingOutbound).not.toContain(legacyAnchorKey)
+    expect(rollingOutbound).not.toContain(lateAnchorVaultSecret)
     const [rolledRow] = await database.db
       .select()
       .from(entries)
       .where(eq(entries.id, episodeRow!.id))
     expect(rolledRow!.content).not.toContain(legacyAnchorKey)
-    expect(rolledRow!.disclosure ?? '').not.toContain(legacyAnchorKey)
+    expect(rolledRow!.content).not.toContain(lateAnchorVaultSecret)
+    const rolledSignals = parseEpisodeSignals(rolledRow!.disclosure)
+    expect(rolledSignals.directives).toEqual([])
+    expect(rolledSignals.facts.join('\n')).not.toContain(legacyAnchorKey)
+    expect(rolledSignals.facts.join('\n')).not.toContain(lateAnchorVaultSecret)
+    const rolledEvents = await database.db
+      .select()
+      .from(entryEvents)
+      .where(eq(entryEvents.entryId, episodeRow!.id))
+    const latestSnapshot = JSON.stringify(rolledEvents.at(-1))
+    expect(latestSnapshot).not.toContain(legacyAnchorKey)
+    expect(latestSnapshot).not.toContain(lateAnchorVaultSecret)
 
     // 4. 手动写入正式记忆维持「仅提示、不阻断」原则，原样保存不被静默篡改
     const manualCreated = await entrySvc.create(

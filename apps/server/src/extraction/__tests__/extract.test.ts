@@ -845,6 +845,47 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
       expect(emptyRes.skippedReason).toBe('no_summary')
       expect(writeSpy).not.toHaveBeenCalled()
       expect(deletedSpy).toHaveBeenCalled()
+
+      // 截断前脱敏回归：超 100 字 JWT、title 为空 48 字回退截断 DB URI、多短 LRU 凭据膨胀越界均零泄露
+      const jwt = [
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+        'eyJzdWIiOiJ1c2VyLTQyIiwicm9sZSI6ImFkbWluIn0',
+        'K9xM2pQ7wV4nB8zL1tR6yF3cH5dJ0sA',
+      ].join('.')
+      const dbUri = ['postgres://svc_app', 'Pr0dSynthPass99@db.prod.internal:5432/orders'].join(':')
+      const shortSecrets = ['SecPass1', 'SecPass2', 'SecPass3', 'SecPass4', 'SecPass5']
+      recordScrubSecrets(shortSecrets, t0)
+
+      const evaluatedClip = evaluateEpisodeResponse(
+        JSON.stringify({
+          title: '',
+          summary: `排查生产订单数据库连接异常时误记录了 ${dbUri} 需立刻清理`,
+          facts: [`不要在请求头中打印 Bearer ${jwt}`, shortSecrets.join(' ')],
+          directives: [shortSecrets.join(' / ')],
+        }),
+        'zh-CN',
+        { scrubSecrets: true },
+      )
+      expect(evaluatedClip.status).toBe('summary')
+      if (evaluatedClip.status === 'summary') {
+        expect(evaluatedClip.data.title).not.toContain('Pr0dSynth')
+        expect(evaluatedClip.data.title).toContain(SECRET_PATTERN_REPLACEMENT)
+        expect(evaluatedClip.data.summary).not.toContain('Pr0dSynthPass99')
+        expect(evaluatedClip.data.facts).toEqual([
+          `不要在请求头中打印 Bearer ${SECRET_PATTERN_REPLACEMENT}`,
+        ])
+        expect(evaluatedClip.data.directives).toEqual([])
+      }
+
+      // 纯占位符单轮桶由 isTrivialSingleTurnBucket 前置跳过，避免无产出快速模型调用
+      expect(
+        isTrivialSingleTurnBucket([
+          {
+            userText: `${SECRET_PATTERN_REPLACEMENT} ${SCRUB_REPLACEMENT}`,
+            replyText: '已收到。',
+          },
+        ]),
+      ).toBe(true)
     } finally {
       resetSecretScrubberForTest()
     }

@@ -422,6 +422,74 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
       'commit 3edf4a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f 和 m-nw335m',
     ].join('\n')
     expect(scrubAutoCaptureText(safeText, t0 + 1_000)).toBe(safeText)
+
+    // 双通道区间合并：LRU 存私钥 A（共享 OpenSSH 首行）时，未闭合私钥 B 其余主体同样完整脱敏；多行 .env 整块不被拆破
+    const sharedOpenSshLine =
+      'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW'
+    const openSshBegin = ['-----BEGIN', 'OPENSSH PRIVATE KEY-----'].join(' ')
+    const openSshEnd = ['-----END', 'OPENSSH PRIVATE KEY-----'].join(' ')
+    const openSshKeyA = [
+      openSshBegin,
+      sharedOpenSshLine,
+      ['QyNTUxOQAAACB', 'SyntheticBodyOne', '111111111111111111111111'].join(''),
+      openSshEnd,
+    ].join('\n')
+    const secondPemBody = ['QyNTUxOQAAACB', 'SyntheticBodyTwo', '9876543210abcdef9876543210'].join(
+      '',
+    )
+    const dotenvWithOpenAi = [
+      `OPENAI_API_KEY=${openaiKey}`,
+      'CUSTOM_APP_SECRET=NonPrefixedDotEnvSecret#2026',
+    ].join('\n')
+    recordScrubSecrets([openSshKeyA, dotenvWithOpenAi], t0)
+
+    const unclosedKeyB = `${openSshBegin}\n${sharedOpenSshLine}\n${secondPemBody}\n请排查 SSH 登录失败`
+    const scrubbedKeyB = scrubAutoCaptureText(unclosedKeyB, t0 + 1_000)
+    expect(scrubbedKeyB).toBe(`${SECRET_PATTERN_REPLACEMENT}\n请排查 SSH 登录失败`)
+    expect(scrubbedKeyB).not.toContain(sharedOpenSshLine)
+    expect(scrubbedKeyB).not.toContain(secondPemBody)
+
+    expect(scrubAutoCaptureText(`配置如下：\n${dotenvWithOpenAi}`, t0 + 1_000)).toBe(
+      `配置如下：\n${SCRUB_REPLACEMENT}`,
+    )
+
+    // 未闭合 PEM 紧跟省略号 ...、句末 .、截断尾标 -----END PRIV 与无分隔符紧贴头均完整清理主体
+    expect(scrubAutoCaptureText(`${pemBegin}\n${pemBody1}...`, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT}...`,
+    )
+    expect(scrubAutoCaptureText(`${pemBegin}\n${pemBody1}.`, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT}.`,
+    )
+    expect(scrubAutoCaptureText(`${pemBegin} ${pemBody1}-----END PRIV`, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT}-----END PRIV`,
+    )
+    expect(scrubAutoCaptureText(`${pemBegin}${pemBody1}\n排查端口`, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT}\n排查端口`,
+    )
+
+    // 未闭合 PEM 后接空行段落、首字母大写英文词与纯数字端口号绝不过度吞噬
+    const pemFollowedByEnglish = [
+      pemBegin,
+      pemBody1,
+      '',
+      'Postgres 5432 ConnectionRefused',
+      'Error 4010 Timeout Failed',
+    ].join('\n')
+    expect(scrubAutoCaptureText(pemFollowedByEnglish, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT}\n\nPostgres 5432 ConnectionRefused\nError 4010 Timeout Failed`,
+    )
+    expect(
+      prepareEmbeddingQuery(`${pemBegin}\n${pemBody1}\nNginx 401 鉴权失败`, 2_000, t0 + 1_000),
+    ).toEqual({
+      query: 'Nginx 401 鉴权失败',
+      redacted: true,
+    })
+    expect(
+      scrubAutoCaptureText(
+        `${pemBegin}\n${pemBody1}==\nConnectionRefusedErrorNextLine`,
+        t0 + 1_000,
+      ),
+    ).toBe(`${SECRET_PATTERN_REPLACEMENT}\nConnectionRefusedErrorNextLine`)
   })
 
   it('prepareEmbeddingQuery 先剥离托管凭据与高置信密钥再截断，且不改动普通查询', () => {
