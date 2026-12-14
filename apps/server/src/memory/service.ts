@@ -61,7 +61,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   ne,
   or,
   sql,
@@ -80,15 +79,7 @@ import {
 } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db, type Tx } from '../db/client'
-import {
-  decodeTimeCursor,
-  encodeTimeCursor,
-  escapeLike,
-  fromMicros,
-  invalidCursorMessage,
-  microsOf,
-  UUID,
-} from '../db/paging'
+import { encodeTimeCursor, escapeLike, UUID } from '../db/paging'
 import { dreamSuggestions, entries, entryEmbeddings, entryEvents, entryLinks } from '../db/schema'
 import { planCapture as planQuickCapture, type PlanCaptureOptions } from '../extraction/capture'
 import { runSingleCrossCheck } from '../extraction/crossMemory'
@@ -124,6 +115,7 @@ import {
   loadLiveRemovedShortIds,
 } from './linkLiveness'
 import { loadEntryLinks, syncEntryLinks } from './links'
+import { buildEntryListSortSpec, resolveEntryListSort, shouldUseRecallSearch } from './listSort'
 import { applyEntryContentPatches } from './patchHelpers'
 import { insertWithAllocatedShortId, parseShortId } from './shortId'
 import {
@@ -1088,7 +1080,7 @@ export class EntryService {
     }
 
     const q = query.q?.trim() ?? ''
-    if (q && query.tab !== 'trash' && query.tab !== 'episodes') {
+    if (shouldUseRecallSearch(query)) {
       const focus = synthesizeFocus(scope, {
         env: query.env,
         realm: query.realm,
@@ -1220,6 +1212,7 @@ export class EntryService {
       const like = `%${escapeLike(q)}%`
       filters.push(
         or(
+          sql`${entries.fts} @@ plainto_tsquery('kioku_zh', ${q})`,
           ilike(entries.shortId, like),
           ilike(entries.title, like),
           ilike(entries.summary, like),
@@ -1229,51 +1222,18 @@ export class EntryService {
       )
     }
 
-    const decoded = decodeTimeCursor(query.cursor, UUID)
-    if (decoded === 'invalid') throw new MemoryError(400, invalidCursorMessage(locale))
-    const sortByBootChars = query.tab === 'pinned' && query.pinnedGroup === 'global_full' && !q
-    const bootCharsExpr = sql<number>`(char_length(${entries.content}) + char_length(${entries.title}))::int`
-    const timeCol = query.tab === 'trash' ? entries.deletedAt : entries.updatedAt
-    if (decoded) {
-      const [cursorKey, cursorId] = decoded
-      if (sortByBootChars) {
-        const cursorChars = Number(cursorKey)
-        if (!Number.isSafeInteger(cursorChars) || cursorChars > 0x7fffffff) {
-          throw new MemoryError(400, invalidCursorMessage(locale))
-        }
-        filters.push(
-          or(
-            lt(bootCharsExpr, cursorChars),
-            and(eq(bootCharsExpr, cursorChars), lt(entries.id, cursorId)),
-          )!,
-        )
-      } else {
-        const cursorTs = fromMicros(cursorKey)
-        filters.push(
-          or(lt(timeCol, cursorTs), and(eq(timeCol, cursorTs), lt(entries.id, cursorId)))!,
-        )
-      }
-    }
+    const sortSpec = buildEntryListSortSpec(resolveEntryListSort(query), query.cursor, locale)
+    if (sortSpec.cursorFilter) filters.push(sortSpec.cursorFilter)
 
-    const rows = sortByBootChars
-      ? await this.db
-          .select({
-            row: entries,
-            cursorKey: sql<string>`(${bootCharsExpr})::text`,
-          })
-          .from(entries)
-          .where(and(...filters))
-          .orderBy(desc(bootCharsExpr), desc(entries.id))
-          .limit(query.limit + 1)
-      : await this.db
-          .select({
-            row: entries,
-            cursorKey: microsOf(timeCol).mapWith(String),
-          })
-          .from(entries)
-          .where(and(...filters))
-          .orderBy(desc(timeCol), desc(entries.id))
-          .limit(query.limit + 1)
+    const rows = await this.db
+      .select({
+        row: entries,
+        cursorKey: sortSpec.cursorKeyExpr,
+      })
+      .from(entries)
+      .where(and(...filters))
+      .orderBy(...sortSpec.orderBy)
+      .limit(query.limit + 1)
 
     const hasMore = rows.length > query.limit
     const page = hasMore ? rows.slice(0, query.limit) : rows

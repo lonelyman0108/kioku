@@ -45,6 +45,8 @@ import { useViewport } from '../composables/useViewport'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
+import { buildPendingMemoryBatchModal, type PendingMemoryBatchAction } from '../memoryBatchModal'
+import { useMemorySort } from '../memorySort'
 import { entryRoute, resolveBrokenLinkReturn } from '../routes'
 
 const route = useRoute()
@@ -96,7 +98,6 @@ const projectScope = computed<ProjectScope | null>(() => {
   return raw && (PROJECT_SCOPES as readonly string[]).includes(raw) ? (raw as ProjectScope) : null
 })
 const routeSearch = computed(() => textQuery('q') ?? '')
-
 const searchInput = ref(routeSearch.value)
 const debouncedSearch = useDebounced(searchInput, 250)
 watch(debouncedSearch, (val) => {
@@ -105,6 +106,17 @@ watch(debouncedSearch, (val) => {
 })
 watch(routeSearch, (val) => {
   if (val !== searchInput.value.trim()) searchInput.value = val
+})
+
+const {
+  resolved: memorySort,
+  selectMode: selectSortMode,
+  selectDirection: selectSortDirection,
+} = useMemorySort({
+  tab,
+  pinnedGroup,
+  search: searchInput,
+  querySearch: routeSearch,
 })
 
 const entriesQueryKey = computed(
@@ -123,6 +135,8 @@ const entriesQueryKey = computed(
         runtime: runtime.value ?? undefined,
         topic: topic.value ?? undefined,
         projectScope: projectScope.value ?? undefined,
+        sort: memorySort.value.apiSort,
+        order: memorySort.value.apiOrder,
       },
     ] as const,
 )
@@ -200,6 +214,8 @@ const displayItems = computed(() =>
     tab: tab.value,
     pinnedGroup: pinnedGroup.value,
     search: routeSearch.value,
+    sortMode: memorySort.value.displayMode,
+    sortDirection: memorySort.value.displayDir,
   }),
 )
 const isQueryDataAligned = computed(() => {
@@ -468,11 +484,7 @@ function invalidateEntries() {
   void queryClient.invalidateQueries({ queryKey: ['entries'] })
 }
 
-type PendingBatchAction =
-  | { kind: 'dream'; mode: 'tidy' | 'cross_memory' | 'standard'; shortIds: string[] }
-  | { kind: 'trash_episodes'; shortIds: string[] }
-
-const pendingBatch = ref<PendingBatchAction | null>(null)
+const pendingBatch = ref<PendingMemoryBatchAction | null>(null)
 const batchError = ref<string | null>(null)
 
 function onBatchOrganize(mode: 'tidy' | 'cross_memory', shortIds: string[]) {
@@ -529,50 +541,7 @@ function onBatchEpisodeAction(action: EpisodeBatchAction, shortIds: string[]) {
       : { kind: 'trash_episodes', shortIds }
 }
 
-const pendingBatchModal = computed(() => {
-  const pending = pendingBatch.value
-  if (!pending) return null
-  const count = pending.shortIds.length
-  if (pending.kind === 'trash_episodes') {
-    return {
-      tone: 'error' as const,
-      title: t('memories.page.batchTrashEpisodeTitle', { count }),
-      icon: icons.remove,
-      consequences: [t('memories.page.batchTrashEpisodeConsequence', { count })],
-      action: t('memories.page.batchTrashAction'),
-    }
-  }
-  if (pending.mode === 'standard') {
-    return {
-      tone: 'primary' as const,
-      title: t('memories.page.batchStandardTitle', { count }),
-      icon: icons.sparkles,
-      consequences: [
-        t('memories.page.batchStandardConsequence', { count }),
-        t('memories.page.batchSafeConsequence'),
-      ],
-      action: t('memories.page.batchAction'),
-    }
-  }
-  return {
-    tone: 'primary' as const,
-    title: t(
-      pending.mode === 'tidy' ? 'memories.page.batchTidyTitle' : 'memories.page.batchCrossTitle',
-      { count },
-    ),
-    icon: pending.mode === 'tidy' ? icons.tidy : icons.links,
-    consequences: [
-      t(
-        pending.mode === 'tidy'
-          ? 'memories.page.batchTidyConsequence'
-          : 'memories.page.batchCrossConsequence',
-        { count },
-      ),
-      t('memories.page.batchSafeConsequence'),
-    ],
-    action: t('memories.page.batchAction'),
-  }
-})
+const pendingBatchModal = computed(() => buildPendingMemoryBatchModal(pendingBatch.value))
 
 async function confirmBatchOrganize() {
   const pending = pendingBatch.value
@@ -730,7 +699,7 @@ function hasOpenOverlay(): boolean {
   ) {
     return true
   }
-  if (listRef.value?.filterOpen) return true
+  if (listRef.value?.filterOpen || listRef.value?.sortOpen) return true
   return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
 }
 
@@ -852,6 +821,8 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
           :has-embedding-model="hasEmbeddingModel"
           :batch-busy="batchBusy"
           :batch-action="activeBatchAction"
+          :sort-mode="memorySort.displayMode"
+          :sort-direction="memorySort.displayDir"
           @update:pinned-group="setPinnedGroup"
           @update:episode-state="setEpisodeState"
           @update:search="(v) => (searchInput = v)"
@@ -861,6 +832,8 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
           @update:runtime="(v) => setFilter('runtime', v)"
           @update:topic="(v) => setFilter('topic', v)"
           @update:project-scope="(v) => setFilter('projectScope', v)"
+          @select-sort-mode="selectSortMode"
+          @select-sort-direction="selectSortDirection"
           @select="selectFromList"
           @open-link="openLinkedEntry"
           @capture="openCapture()"

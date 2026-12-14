@@ -477,6 +477,7 @@ export const EntryView = z
     lastChangeSummary: z.string().nullable().optional(),
     version: z.number().int(),
     dreamChecked: z.boolean().optional(),
+    lastRecalledAt: z.string().nullable().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
     deletedAt: z.string().nullable(),
@@ -505,6 +506,7 @@ export const EntryListItem = z
     charCount: z.number().int().optional(),
     version: z.number().int(),
     dreamChecked: z.boolean().optional(),
+    lastRecalledAt: z.string().nullable().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
     deletedAt: z.string().nullable(),
@@ -526,6 +528,18 @@ export const PROJECT_SCOPES = ['assigned', 'unassigned'] as const
 export const ProjectScope = z.enum(PROJECT_SCOPES)
 export type ProjectScope = z.infer<typeof ProjectScope>
 
+export const ENTRY_SORT_MODES = ['updated', 'created', 'recalled', 'chars'] as const
+export const EntrySortMode = z.enum(ENTRY_SORT_MODES)
+export type EntrySortMode = z.infer<typeof EntrySortMode>
+
+export const ENTRY_SORT_DIRECTIONS = ['asc', 'desc'] as const
+export const EntrySortDirection = z.enum(ENTRY_SORT_DIRECTIONS)
+export type EntrySortDirection = z.infer<typeof EntrySortDirection>
+
+export const ENTRY_LIST_SORT_MODES = ['relevance', ...ENTRY_SORT_MODES, 'deleted'] as const
+export const EntryListSortMode = z.enum(ENTRY_LIST_SORT_MODES)
+export type EntryListSortMode = z.infer<typeof EntryListSortMode>
+
 export const EntryListQuery = z.object({
   tab: EntryTab.default('all'),
   pinnedGroup: PinnedGroup.optional(),
@@ -537,6 +551,8 @@ export const EntryListQuery = z.object({
   projectScope: ProjectScope.optional(),
   runtime: SceneSlug.optional(),
   topic: TopicTag.optional(),
+  sort: EntryListSortMode.optional(),
+  order: EntrySortDirection.optional(),
   mode: z.enum(['list', 'lookup']).default('list'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().max(256).optional(),
