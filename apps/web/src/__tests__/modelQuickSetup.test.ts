@@ -405,7 +405,7 @@ describe('模型快速配置与引导纯逻辑', () => {
     )
   })
 
-  it('编辑页整理菜单在无对话模型时保留置灰动作并附可点击的配置入口，无嵌入时标注基础匹配', () => {
+  it('编辑页整理菜单在无对话模型时顶置提示与配置入口并保留置灰预览，无嵌入时标注基础匹配', () => {
     setLocalePreference('zh-CN')
     const noBoth = buildEditorOrganizeMenuItems({
       hasChatModel: false,
@@ -415,9 +415,9 @@ describe('模型快速配置与引导纯逻辑', () => {
       onCrossCheck: () => undefined,
     })
     expect(noBoth).toHaveLength(2)
-    expect(noBoth[0]).toHaveLength(3)
-    expect(noBoth[0]!.every((item) => item.disabled === true)).toBe(true)
-    expect(noBoth[1]![1]).toMatchObject({ to: settingsRoute('models') })
+    expect(noBoth[0]![1]).toMatchObject({ to: settingsRoute('models') })
+    expect(noBoth[1]).toHaveLength(3)
+    expect(noBoth[1]!.every((item) => item.disabled === true)).toBe(true)
 
     const noChatOnly = buildEditorOrganizeMenuItems({
       hasChatModel: false,
@@ -427,7 +427,7 @@ describe('模型快速配置与引导纯逻辑', () => {
       onCrossCheck: () => undefined,
     })
     expect(noChatOnly).toHaveLength(2)
-    expect(noChatOnly[1]![1]).toMatchObject({ to: settingsRoute('routing') })
+    expect(noChatOnly[0]![1]).toMatchObject({ to: settingsRoute('routing') })
 
     const chatNoEmbed = buildEditorOrganizeMenuItems({
       hasChatModel: true,

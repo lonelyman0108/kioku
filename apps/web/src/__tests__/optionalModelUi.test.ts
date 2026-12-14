@@ -5,6 +5,7 @@ import { createRenderer, createSSRApp, h, nextTick, reactive, ref, ssrContextKey
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
+import EditorOrganizeMenu from '../components/EditorOrganizeMenu.vue'
 import MemoryList from '../components/MemoryList.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import OrganizeIndexRail from '../components/OrganizeIndexRail.vue'
@@ -515,5 +516,41 @@ describe('按需模型状态提示与可关闭横幅', () => {
     )
     expect(turnedOffHtml.replace(/<!--[\s\S]*?-->/g, '')).toBe('<button>正常按钮</button>')
     expect(turnedOffHtml).not.toContain('title=')
+  })
+
+  it('EditorOrganizeMenu 在无对话模型时使用顶条提示浮层并路由到对应设置页，启用后切回下拉菜单并关闭浮层', async () => {
+    const noChatHtml = await renderSsr(EditorOrganizeMenu, {
+      hasChatModel: false,
+      hasEmbeddingModel: false,
+    })
+    expect(noChatHtml).toContain('aria-haspopup="dialog"')
+
+    const withChatHtml = await renderSsr(EditorOrganizeMenu, {
+      hasChatModel: true,
+      hasEmbeddingModel: false,
+    })
+    expect(withChatHtml).toContain('aria-haspopup="menu"')
+
+    const props = reactive({ hasChatModel: false, hasEmbeddingModel: false })
+    const { setupState, unmount } = await mountHeadless(EditorOrganizeMenu, props)
+    try {
+      expect(setupState.configRoute).toEqual({ name: 'settings', params: { tab: 'models' } })
+      const previewActions = setupState.previewActions as Array<{ label: string }>
+      expect(previewActions.map((a) => a.label)).toEqual(['按说明修订', '规范此条', '查重与关联'])
+
+      props.hasEmbeddingModel = true
+      await flushTicks()
+      expect(setupState.configRoute).toEqual({ name: 'settings', params: { tab: 'routing' } })
+
+      setupState.popoverOpen = true
+      await flushTicks()
+      expect(setupState.popoverOpen).toBe(true)
+
+      props.hasChatModel = true
+      await flushTicks()
+      expect(setupState.popoverOpen).toBe(false)
+    } finally {
+      unmount()
+    }
   })
 })

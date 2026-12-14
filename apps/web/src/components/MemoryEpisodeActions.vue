@@ -39,15 +39,15 @@ export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): Dr
   ]
   if (!input.hasChatModel) {
     return [
-      actions,
       [
-        { type: 'label', label: t('memories.editor.needChatModelGroup') },
+        { type: 'label', label: t('memories.editor.needChatModelBanner') },
         {
-          label: t('memories.editor.goConfigModels'),
+          label: t('memories.editor.goConfigShort'),
           icon: icons.models,
           to: settingsRoute(input.hasEmbeddingModel ? 'routing' : 'models'),
         },
       ],
+      actions,
     ]
   }
   return [actions]
