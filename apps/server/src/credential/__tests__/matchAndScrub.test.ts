@@ -15,13 +15,16 @@ import {
 } from '../revealRateLimit'
 import {
   getSecretScrubberStatsForTest,
+  prepareEmbeddingQuery,
   recordScrubSecrets,
   resetSecretScrubberForTest,
   SCRUB_MAX_TOTAL_BYTES,
   SCRUB_REPLACEMENT,
   SCRUB_TTL_MS,
   SCRUB_URL_ENCODE_MAX_CHARS,
+  scrubAutoCaptureText,
   scrubTurnText,
+  SECRET_PATTERN_REPLACEMENT,
 } from '../secretScrubber'
 import { credentialToolset, supportsKiokuRun } from '../toolset'
 
@@ -340,5 +343,127 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
     expect(checkAndConsumeRevealRateLimit('key-a', t0 + REVEAL_RATE_WINDOW_MS + 1).allowed).toBe(
       true,
     )
+  })
+
+  it('scrubAutoCaptureText 叠加托管凭据 LRU 与高置信密钥模式脱敏，并清理未闭合 PEM 主体且对占位符零误报', () => {
+    const t0 = 1_700_000_000_000
+    const managedSecret = 'ManagedVault#Pass2026'
+    recordScrubSecrets([managedSecret], t0)
+
+    const openaiKey = ['sk', 'proj', 'SyntheticTestKey1234567890abcd'].join('-')
+    const githubPat = ['ghp', 'SyntheticGitHubToken1234567890'].join('_')
+    const awsKey = ['AKIA', 'SYNTHETIC1234567'].join('')
+    const dbUri = ['postgres://svc_app', 'Pr0dSynthPass99@db.prod.internal:5432/orders'].join(':')
+    const jwt = [
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+      'eyJzdWIiOiJ1c2VyLTQyIiwicm9sZSI6ImFkbWluIn0',
+      'K9xM2pQ7wV4nB8zL1tR6yF3cH5dJ0sA',
+    ].join('.')
+    const pemBegin = ['-----BEGIN', 'RSA PRIVATE KEY-----'].join(' ')
+    const pemBody1 = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj'
+    const pemBody2 = 'K9xLmNpQrStUvWxYz0123456789abcdef=='
+
+    const multilineUnclosedPem = [
+      pemBegin,
+      'Proc-Type: 4,ENCRYPTED',
+      'DEK-Info: AES-128-CBC,0123456789ABCDEF',
+      '',
+      pemBody1,
+      pemBody2,
+      '请检查为什么 SSH 认证失败',
+    ].join('\n')
+
+    const sample = [
+      `vault=${managedSecret}`,
+      `openai=${openaiKey}`,
+      `gh=${githubPat}`,
+      `aws=${awsKey}`,
+      `dsn=${dbUri}`,
+      `Authorization: Bearer ${jwt}`,
+      multilineUnclosedPem,
+    ].join('\n')
+
+    const scrubbed = scrubAutoCaptureText(sample, t0 + 1_000)
+    expect(scrubbed).toContain(`vault=${SCRUB_REPLACEMENT}`)
+    expect(scrubbed).toContain(`openai=${SECRET_PATTERN_REPLACEMENT}`)
+    expect(scrubbed).toContain(`gh=${SECRET_PATTERN_REPLACEMENT}`)
+    expect(scrubbed).toContain(`aws=${SECRET_PATTERN_REPLACEMENT}`)
+    expect(scrubbed).toContain(`dsn=${SECRET_PATTERN_REPLACEMENT}`)
+    expect(scrubbed).toContain(`Authorization: Bearer ${SECRET_PATTERN_REPLACEMENT}`)
+    expect(scrubbed).toContain('请检查为什么 SSH 认证失败')
+    for (const secret of [
+      managedSecret,
+      openaiKey,
+      githubPat,
+      awsKey,
+      dbUri,
+      jwt,
+      pemBody1,
+      pemBody2,
+    ]) {
+      expect(scrubbed).not.toContain(secret)
+    }
+    // 幂等性：再次执行输出不变
+    expect(scrubAutoCaptureText(scrubbed, t0 + 1_000)).toBe(scrubbed)
+
+    // 单行空格压平与 JSON 字面 \n 的未闭合 PEM 同样清理主体且不误吞后续正常字段
+    const flatUnclosed = `${pemBegin} ${pemBody1} ${pemBody2} 帮我排查端口超时`
+    expect(scrubAutoCaptureText(flatUnclosed, t0 + 1_000)).toBe(
+      `${SECRET_PATTERN_REPLACEMENT} 帮我排查端口超时`,
+    )
+    const jsonEscapedPem = `{"private_key":"${pemBegin}\\n${pemBody1}\\nABcd1234","project":"kioku"}`
+    const scrubbedJson = scrubAutoCaptureText(jsonEscapedPem, t0 + 1_000)
+    expect(scrubbedJson).toBe(`{"private_key":"${SECRET_PATTERN_REPLACEMENT}","project":"kioku"}`)
+
+    // 占位符连接串、示例 JWT 与普通代码/哈希零误报
+    const safeText = [
+      'postgres://kioku:kioku@localhost:55432/kioku',
+      'postgres://admin:RealPass99@db.example.com:5432/app',
+      'commit 3edf4a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f 和 m-nw335m',
+    ].join('\n')
+    expect(scrubAutoCaptureText(safeText, t0 + 1_000)).toBe(safeText)
+  })
+
+  it('prepareEmbeddingQuery 先剥离托管凭据与高置信密钥再截断，且不改动普通查询', () => {
+    const t0 = 1_700_000_000_000
+    const managedSecret = 'VaultQuery#Secret99'
+    recordScrubSecrets([managedSecret], t0)
+
+    // 普通查询（含占位示例与短 ID）原样返回，redacted=false
+    const normal = '查询 m-nw335m 与 postgres://kioku:kioku@localhost:55432/kioku   双空格保留'
+    expect(prepareEmbeddingQuery(normal, 2_000, t0 + 1_000)).toEqual({
+      query: normal,
+      redacted: false,
+    })
+
+    // 混合查询：剥离为空格，不引入占位词污染向量语义
+    const openaiKey = ['sk', 'proj', 'QueryStripTest1234567890abcdef'].join('-')
+    const mixed = prepareEmbeddingQuery(
+      `排查 ${managedSecret} 和 ${openaiKey} 导致的 401 鉴权失败`,
+      2_000,
+      t0 + 1_000,
+    )
+    expect(mixed.redacted).toBe(true)
+    expect(mixed.query).toBe('排查 和 导致的 401 鉴权失败')
+    expect(mixed.query).not.toContain('REDACTED')
+
+    // 纯密钥剥离为空串
+    expect(prepareEmbeddingQuery(openaiKey, 2_000, t0 + 1_000)).toEqual({
+      query: '',
+      redacted: true,
+    })
+
+    // 跨越截断边界的超长未闭合 PEM：先剥离整段私钥主体再截断，保留结尾提问
+    const pemBegin = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+    const pemLines = Array.from(
+      { length: 45 },
+      (_, idx) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj${String(idx).padStart(4, '0')}AAAA`,
+    )
+    const longQuery = `${pemBegin}\n${pemLines.join('\n')}\n部署集群 SSH 端口配置`
+    expect(longQuery.length).toBeGreaterThan(2_000)
+    const strippedLong = prepareEmbeddingQuery(longQuery, 2_000, t0 + 1_000)
+    expect(strippedLong.redacted).toBe(true)
+    expect(strippedLong.query).toBe('部署集群 SSH 端口配置')
+    expect(strippedLong.query).not.toContain('MIIEvQIB')
   })
 })

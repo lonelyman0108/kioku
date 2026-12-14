@@ -1,7 +1,14 @@
-import { normalizeSlugList, parseEpisodeSignals, type Locale } from '@kioku/contracts'
+import {
+  ENTRY_TITLE_MAX,
+  EPISODE_SIGNAL_ITEM_MAX_CHARS,
+  normalizeSlugList,
+  parseEpisodeSignals,
+  type Locale,
+} from '@kioku/contracts'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import { resolveAllowedRealmsWithFocus, type AccessScope } from '../access/scope'
+import { scrubAutoCaptureText } from '../credential/secretScrubber'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
@@ -9,6 +16,7 @@ import { t } from '../i18n'
 import type { EntryService } from '../memory/service'
 import { chatComplete, type ChatMessage, type ModelConnection } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
+import { clipChars, inlineText } from '../recall/text'
 import type { BufferedBucket } from './buffer'
 import { detectDirectiveConflicts, type DetectDirectiveConflictsParams } from './directiveConflict'
 import { buildSemanticRepairMessages } from './dreamPrompt'
@@ -16,6 +24,7 @@ import {
   buildEpisodeMessages,
   buildRollingEpisodeMessages,
   evaluateEpisodeResponse,
+  MAX_SUMMARY_CHARS,
   safeLoadInstanceLocale,
   type EpisodeParseResult,
   type EpisodePromptContext,
@@ -103,6 +112,68 @@ interface TurnGroup {
 const EXTRACT_CHAT_TIMEOUT_MS = 90_000
 const EXTRACT_HTTP_MAX_RETRIES = 1
 const EXTRACT_HTTP_RETRY_BASE_MS = 2_000
+const REDACTED_ONLY_SIGNAL_RE = /^(?:\[REDACTED_(?:CREDENTIAL|SECRET)\]|[\s\p{P}\p{S}])+$/u
+
+function scrubEpisodeSignalList(items: readonly string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    const scrubbed = clipChars(
+      scrubAutoCaptureText(item).trim(),
+      EPISODE_SIGNAL_ITEM_MAX_CHARS,
+    ).trim()
+    if (!scrubbed || REDACTED_ONLY_SIGNAL_RE.test(scrubbed)) continue
+    const key = scrubbed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(scrubbed)
+  }
+  return out
+}
+
+// 输出端确定性脱敏兜底：在写库、信号嵌入与指令冲突检测前统一净化，若清洗后无有效内容则降级为空摘要
+function sanitizeEvaluatedEpisode(
+  evaluated: EpisodeParseResult,
+  locale: Locale,
+): EpisodeParseResult {
+  if (evaluated.status !== 'summary') return evaluated
+  const facts = scrubEpisodeSignalList(evaluated.data.facts)
+  const directives = scrubEpisodeSignalList(evaluated.data.directives)
+  const rawSummary = clipChars(
+    scrubAutoCaptureText(evaluated.data.summary).trim(),
+    MAX_SUMMARY_CHARS,
+  ).trim()
+  let summary = rawSummary && !REDACTED_ONLY_SIGNAL_RE.test(rawSummary) ? rawSummary : ''
+  if (!summary && !facts.length && !directives.length) {
+    return evaluated.data.usedShortIds?.length
+      ? { status: 'empty', usedShortIds: evaluated.data.usedShortIds }
+      : { status: 'empty' }
+  }
+  if (!summary) {
+    summary = clipChars(
+      [...directives, ...facts].join(t(locale, 'agent.dream.semiSep')),
+      MAX_SUMMARY_CHARS,
+    )
+  }
+  const rawTitle = clipChars(
+    scrubAutoCaptureText(evaluated.data.title).trim(),
+    ENTRY_TITLE_MAX,
+  ).trim()
+  const title =
+    rawTitle && !REDACTED_ONLY_SIGNAL_RE.test(rawTitle)
+      ? rawTitle
+      : clipChars(inlineText(summary), 48)
+  return {
+    status: 'summary',
+    data: {
+      ...evaluated.data,
+      title,
+      summary,
+      facts,
+      directives,
+    },
+  }
+}
 
 async function recordAttributionFailOpen(
   db: Db,
@@ -182,7 +253,7 @@ async function callFastEpisodeModel(
     })
     evaluated = evaluateEpisodeResponse(retryResult.content, locale)
   }
-  return evaluated
+  return sanitizeEvaluatedEpisode(evaluated, locale)
 }
 
 // 从指定缓冲桶按 (sessionId, realms) 严格安全拆组生成或滚动更新会话摘要（episode），并同事务清理已消费轮次
@@ -404,6 +475,13 @@ export async function extractEpisodeBatch(
       ...(jobId ? { jobId } : {}),
     }
 
+    // 拼提示词（inlineText 折叠多行）前再次幂等脱敏，兜住存量缓冲与「先对话后存凭据」场景
+    const scrubbedRows = freshRows.map((row) => ({
+      ...row,
+      userText: scrubAutoCaptureText(row.userText),
+      replyText: scrubAutoCaptureText(row.replyText),
+    }))
+
     const anchor = group.sessionId
       ? await findActiveRollingAnchor(
           db,
@@ -418,12 +496,12 @@ export async function extractEpisodeBatch(
       const existingSignals = parseEpisodeSignals(anchor.disclosure)
       const rollingMessages = buildRollingEpisodeMessages(
         {
-          title: anchor.title,
-          summary: anchor.content,
-          facts: existingSignals.facts,
-          directives: existingSignals.directives,
+          title: scrubAutoCaptureText(anchor.title),
+          summary: scrubAutoCaptureText(anchor.content),
+          facts: existingSignals.facts.map((item) => scrubAutoCaptureText(item)),
+          directives: existingSignals.directives.map((item) => scrubAutoCaptureText(item)),
         },
-        freshRows,
+        scrubbedRows,
         promptContext,
         locale,
       )
@@ -525,7 +603,7 @@ export async function extractEpisodeBatch(
       if (signal?.aborted) break
     }
 
-    const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)
+    const standaloneMessages = buildEpisodeMessages(scrubbedRows, promptContext, locale)
     const evaluated = await callFastEpisodeModel(
       conn,
       standaloneMessages,
