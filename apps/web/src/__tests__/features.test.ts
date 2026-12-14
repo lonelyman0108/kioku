@@ -95,7 +95,7 @@ afterEach(() => {
 })
 
 describe('系统功能开关与托管凭据停用联动', () => {
-  it('FeaturesSettings 渲染休眠提示并在停用后刷新 ME_KEY 且清理 credentials 缓存', async () => {
+  it('FeaturesSettings 停用与启用均须经二次确认，确认后刷新 ME_KEY、清理缓存并支持失败留框重试', async () => {
     setLocalePreference('zh-CN')
     const updateSpy = vi.spyOn(api, 'updateFeaturesSettings').mockResolvedValue({
       features: { credentials: false },
@@ -103,6 +103,11 @@ describe('系统功能开关与托管凭据停用联动', () => {
     })
 
     let cancelSpy: ReturnType<typeof vi.spyOn> | null = null
+    let modalBeforeConfirm: { open: boolean; title: string; tone: string; consequences: string[] } =
+      { open: false, title: '', tone: '', consequences: [] }
+    let openAfterCancel = true
+    let openAfterConfirm = true
+
     const { html, qc } = await renderWithQuery(
       FeaturesSettings,
       {},
@@ -117,12 +122,46 @@ describe('系统功能开关与托管凭据停用联动', () => {
           client.setQueryData(['credentials'], { items: [{ slug: 'prod-db' }] })
         },
         async onSetupState(state) {
-          const toggle = state.toggleCredentials as (next: boolean) => Promise<void>
-          await toggle(false)
+          const requestToggle = state.requestToggle as (next: boolean) => void
+          const closeConfirm = state.closeConfirm as () => void
+          const confirmToggle = state.confirmToggle as () => Promise<void>
+          const readVal = <T>(v: unknown): T =>
+            v && typeof v === 'object' && 'value' in v ? (v as { value: T }).value : (v as T)
+
+          // 发起停用：仅打开确认弹窗，不立即请求接口
+          requestToggle(false)
+          const cfg = readVal<{ title: string; tone: string; consequences: string[] }>(
+            state.confirmModal,
+          )
+          modalBeforeConfirm = {
+            open: readVal<boolean>(state.confirmOpen),
+            title: cfg.title,
+            tone: cfg.tone,
+            consequences: [...cfg.consequences],
+          }
+          expect(updateSpy).not.toHaveBeenCalled()
+
+          // 取消关闭不发请求
+          closeConfirm()
+          openAfterCancel = readVal<boolean>(state.confirmOpen)
+          expect(updateSpy).not.toHaveBeenCalled()
+
+          // 再次触发停用并确认提交
+          requestToggle(false)
+          await confirmToggle()
+          openAfterConfirm = readVal<boolean>(state.confirmOpen)
         },
       },
     )
 
+    expect(modalBeforeConfirm.open).toBe(true)
+    expect(modalBeforeConfirm.title).toBe('停用托管凭据？')
+    expect(modalBeforeConfirm.tone).toBe('error')
+    expect(modalBeforeConfirm.consequences.join('\n')).toContain('2 条加密凭据')
+    expect(openAfterCancel).toBe(false)
+    expect(openAfterConfirm).toBe(false)
+
+    expect(updateSpy).toHaveBeenCalledTimes(1)
     expect(updateSpy).toHaveBeenCalledWith({ credentials: false })
     expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ['features-settings'] })
     expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ME_KEY })
@@ -130,6 +169,72 @@ describe('系统功能开关与托管凭据停用联动', () => {
     expect(qc.getQueryData(['credentials'])).toBeUndefined()
     expect(html).toContain('休眠状态')
     expect(html).toContain('2 条加密凭据')
+
+    // 启用确认与失败留框行为
+    updateSpy.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({
+      features: { credentials: true },
+      storedCredentialCount: 2,
+    })
+    let enableSnapshot: {
+      title: string
+      tone: string
+      consequences: string[]
+      openOnError: boolean
+      errorText: string | null
+      openAfterRetry: boolean
+    } | null = null
+
+    const { qc: qc2 } = await renderWithQuery(
+      FeaturesSettings,
+      {},
+      {
+        me: { ...makeMe(false), hasMasterKey: false },
+        seed: (client) => {
+          client.setQueryData(['features-settings'], {
+            features: { credentials: false },
+            storedCredentialCount: 2,
+          })
+        },
+        async onSetupState(state) {
+          const requestToggle = state.requestToggle as (next: boolean) => void
+          const confirmToggle = state.confirmToggle as () => Promise<void>
+          const readVal = <T>(v: unknown): T =>
+            v && typeof v === 'object' && 'value' in v ? (v as { value: T }).value : (v as T)
+
+          requestToggle(true)
+          const cfg = readVal<{ title: string; tone: string; consequences: string[] }>(
+            state.confirmModal,
+          )
+          await confirmToggle()
+          const openOnError = readVal<boolean>(state.confirmOpen)
+          const errorText = readVal<string | null>(state.saveError)
+          await confirmToggle()
+          const openAfterRetry = readVal<boolean>(state.confirmOpen)
+
+          enableSnapshot = {
+            title: cfg.title,
+            tone: cfg.tone,
+            consequences: [...cfg.consequences],
+            openOnError,
+            errorText,
+            openAfterRetry,
+          }
+        },
+      },
+    )
+
+    expect(enableSnapshot).toEqual({
+      title: '启用托管凭据？',
+      tone: 'primary',
+      consequences: expect.arrayContaining([
+        expect.stringContaining('2 条休眠加密凭据'),
+        expect.stringContaining('KIOKU_MASTER_KEY'),
+      ]),
+      openOnError: true,
+      errorText: '保存系统功能设置失败',
+      openAfterRetry: false,
+    })
+    expect(qc2.getQueryData<Me>(ME_KEY)?.features).toEqual({ credentials: true })
   })
 
   it('CredentialsPage 停用态完整短路查询并渲染跳转占位（含 ?new=1 与 ?view=logs）', async () => {
