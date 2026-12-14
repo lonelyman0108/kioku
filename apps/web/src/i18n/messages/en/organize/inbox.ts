@@ -31,10 +31,9 @@ export const enOrganizeInboxMessages = {
     'Low-risk title/summary refinements, startup loading changes, and wiki-link additions with no missing references',
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
-  'organize.rail.startOrganize': 'Run organize',
-  'organize.rail.noModelBadge': 'No model',
-  'organize.rail.chatModelRequiredGroup': 'Chat model required',
-  'organize.rail.needChatModelTooltip': 'Enable an organize chat model to use this action',
+  'organize.rail.startOrganize': 'Organize',
+  'organize.rail.needChatModelModelsTooltip': 'Configure a chat model to use (Settings → Models)',
+  'organize.rail.needChatModelRoutingTooltip': 'Assign a chat model to use (Settings → Routing)',
   'organize.rail.basicMatchBadge': 'Basic',
   'organize.rail.crossMemoryBasicTooltip':
     'No embedding model enabled: matching by wiki links, project, and full-text only. Enable an embedding model for semantic deduplication and cross-session preference mining.',
@@ -45,7 +44,7 @@ export const enOrganizeInboxMessages = {
   'organize.rail.crossMemoryTooltip':
     'Scan all memories for duplicates, missing wiki links, and pinned structure',
   'organize.rail.hygieneTooltip':
-    'No model calls; detect and fix duplicate headings, legacy refs, and broken links',
+    'Detect and fix duplicate headings, broken wiki links, and startup structure issues',
   'organize.rail.progressAriaLabel': 'Organization progress',
   'organize.rail.progressSuggested': '{suggested} suggested',
   'organize.rail.progressSuggestedWithFailed': '{suggested} suggested, {failed} failed',

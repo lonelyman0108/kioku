@@ -1,6 +1,7 @@
 import {
   CHANGE_SUMMARY_MAX,
   ENTRY_TITLE_RECOMMENDED_MAX,
+  getTitleVisualLength,
   isTitleDirty,
   lintEntryHygiene,
   splitTitleLogSuffix,
@@ -27,16 +28,19 @@ export function analyzeTitleHint(
     return { dirty: false, warnings: [], message: null, splittable: null }
   }
 
+  const visualLen = getTitleVisualLength(trimmed)
+  const lengthParams = {
+    length: visualLen,
+    max: ENTRY_TITLE_RECOMMENDED_MAX,
+    latinMax: ENTRY_TITLE_RECOMMENDED_MAX * 2,
+  }
   const warnings: HygieneWarning[] = lintEntryHygiene({ title: trimmed, content })
     .filter((w) => w.code === 'title_too_long' || w.code === 'title_has_date_or_log')
     .map((w) => ({
       code: w.code,
       message:
         w.code === 'title_too_long'
-          ? t('titleHint.tooLong', {
-              length: trimmed.length,
-              max: ENTRY_TITLE_RECOMMENDED_MAX,
-            })
+          ? t('titleHint.tooLong', lengthParams)
           : mode === 'create'
             ? t('titleHint.createLog')
             : t('titleHint.editLog'),
@@ -50,20 +54,14 @@ export function analyzeTitleHint(
     const hasLong = warnings.some((w) => w.code === 'title_too_long')
     if (mode === 'create') {
       if (hasLog && hasLong) {
-        message = t('titleHint.createLongAndLog', {
-          length: trimmed.length,
-          max: ENTRY_TITLE_RECOMMENDED_MAX,
-        })
+        message = t('titleHint.createLongAndLog', lengthParams)
       } else if (hasLog) {
         message = t('titleHint.createLog')
       } else {
         message = warnings[0]!.message
       }
     } else if (hasLog && hasLong) {
-      message = t('titleHint.editLongAndLog', {
-        length: trimmed.length,
-        max: ENTRY_TITLE_RECOMMENDED_MAX,
-      })
+      message = t('titleHint.editLongAndLog', lengthParams)
     } else {
       message = warnings[0]!.message
     }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   extractLegacyRefs,
   getDirtyTitleReasons,
+  getTitleVisualLength,
   hasDuplicateLeadingHeading,
   HygieneSweepPreviewResponse,
   isTitleDirty,
@@ -70,8 +71,16 @@ describe('entry hygiene helpers', () => {
     expect(getDirtyTitleReasons('家庭网络架构总览（2026-09-16 更新）')).toEqual(['has_date'])
     expect(getDirtyTitleReasons('超长标题'.repeat(10))).toEqual(['too_long'])
     expect(
-      getDirtyTitleReasons('生产发布排障复盘记录与网络拓扑变更说明（2026-04-01 更新）'),
+      getDirtyTitleReasons('生产发布排障复盘记录与网络拓扑变更说明全量汇总文档（2026-04-01 更新）'),
     ).toEqual(['too_long', 'has_date'])
+
+    // 视觉等效字数：英文按 0.5 计，忽略变体选择符与零宽字符，含英文主机名/仓库名的正常标题不误报 too_long
+    expect(getTitleVisualLength('workstation-mini.example.com Core TCC 权限排障')).toBe(23)
+    expect(getTitleVisualLength('⚙️\u200d规则说明')).toBe(5)
+    expect(getDirtyTitleReasons('workstation-mini.example.com Core TCC 权限排障')).toEqual([])
+    expect(getDirtyTitleReasons('sample-plugin-workflow-planner 架构与排坑规范')).toEqual([])
+    expect(getDirtyTitleReasons('a'.repeat(64))).toEqual([])
+    expect(getDirtyTitleReasons('a'.repeat(65))).toEqual(['too_long'])
   })
 
   it('emits structured soft warnings for dirty titles, changelogs, missing summary and shrink', () => {
@@ -167,10 +176,25 @@ describe('entry hygiene helpers', () => {
     expect(ReexportedHygieneSweepPreviewResponse).toBe(HygieneSweepPreviewResponse)
 
     const parsedPreview = HygieneSweepPreviewResponse.parse({
-      totalScanned: 1,
-      dirtyTitleCount: 0,
+      totalScanned: 2,
       deterministicCandidates: [],
-      suspectTruncated: [],
+      brokenLinks: [
+        {
+          id: '10000000-0000-4000-8000-000000000002',
+          shortId: 'm-345bcd',
+          title: '部署说明',
+          isPinned: false,
+          targets: [
+            {
+              targetShortId: 'm-999zzz',
+              status: 'expired',
+              targetTitle: '过期配置',
+              lineNumber: 4,
+              snippet: '参考 [[m-999zzz]]',
+            },
+          ],
+        },
+      ],
       unresolvedLegacyRefs: [
         {
           id: '10000000-0000-4000-8000-000000000001',
@@ -180,8 +204,24 @@ describe('entry hygiene helpers', () => {
           refs: ['[[home_network]]'],
         },
       ],
+      structureNotices: [
+        {
+          id: '10000000-0000-4000-8000-000000000003',
+          shortId: 'm-456cde',
+          title: '索引手册',
+          isPinned: false,
+          bootMode: 'index',
+          projects: [],
+          realms: [],
+          contentChars: 320,
+          codes: ['pinned_missing_summary'],
+          messages: ['目录常驻记忆建议补充 1–2 句现行概要'],
+        },
+      ],
     })
-    expect(parsedPreview.unresolvedLegacyRefs?.[0]?.refs).toEqual(['[[home_network]]'])
+    expect(parsedPreview.brokenLinks[0]?.targets[0]?.status).toBe('expired')
+    expect(parsedPreview.unresolvedLegacyRefs[0]?.refs).toEqual(['[[home_network]]'])
+    expect(parsedPreview.structureNotices[0]?.codes).toEqual(['pinned_missing_summary'])
 
     const previousContent = '参考存活 [[m-234abc]] 与已删 [[m-345bcd]]。'
     const droppedDeadOnly = '参考存活 [[m-234abc]]。'

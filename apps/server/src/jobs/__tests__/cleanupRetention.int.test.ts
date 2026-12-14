@@ -580,11 +580,13 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
       expect.objectContaining({
         shortId: liveEntry!.shortId,
         targets: [
-          {
+          expect.objectContaining({
             targetShortId: expiredTrash!.shortId,
             status: 'missing',
             targetTitle: null,
-          },
+            lineNumber: 1,
+            snippet: expect.stringContaining(`[[${expiredTrash!.shortId}]]`),
+          }),
         ],
       }),
     ])

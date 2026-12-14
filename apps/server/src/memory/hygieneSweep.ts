@@ -1,24 +1,28 @@
 import {
   DEFAULT_LOCALE,
+  effectiveBootMode,
   ENTRY_CONTENT_MAX,
-  ENTRY_TITLE_RECOMMENDED_MAX,
   extractLegacyRefs,
+  forEachPlainMarkdownSegment,
   formatWikiLinkForAppend,
-  getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
+  HYGIENE_SWEEP_NOTICE_CODES,
   LEGACY_LORE_URI_REGEX,
+  lintEntryHygiene,
   mapMarkdownOutsideCode,
   NON_SHORT_ID_WIKI_LINK_REGEX,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
+  WIKI_LINK_REGEX,
   type EntryDiffMeta,
   type HygieneSweepApplyRequest,
   type HygieneSweepApplyResponse,
   type HygieneSweepBrokenLink,
+  type HygieneSweepBrokenLinkStatus,
   type HygieneSweepCandidate,
-  type HygieneSweepDirtyTitle,
   type HygieneSweepFixKind,
-  type HygieneSweepFlag,
+  type HygieneSweepNotice,
+  type HygieneSweepNoticeCode,
   type HygieneSweepPreviewResponse,
   type HygieneSweepRewrite,
   type HygieneSweepUnresolvedLegacyRef,
@@ -292,6 +296,86 @@ export function computeDeterministicFixes(
   return inspectDeterministicFixes(row, index).plan
 }
 
+const HYGIENE_NOTICE_CODE_SET = new Set<string>(HYGIENE_SWEEP_NOTICE_CODES)
+const BROKEN_LINK_SNIPPET_MAX = 120
+
+function clampSurrogateSlice(text: string, start: number, end: number): string {
+  let s = start
+  let e = end
+  if (s > 0 && s < text.length) {
+    const code = text.charCodeAt(s)
+    if (code >= 0xdc00 && code <= 0xdfff) s++
+  }
+  if (e > s && e < text.length) {
+    const code = text.charCodeAt(e - 1)
+    if (code >= 0xd800 && code <= 0xdbff) e--
+  }
+  return text.slice(s, e)
+}
+
+// 在 Markdown 正文的非代码区域中查找指定双链首次命中的行号、精简上下文摘录与命中次数
+export function findWikiLinkSnippet(
+  content: string,
+  targetShortId: string,
+): { lineNumber: number; snippet: string; occurrences: number } | null {
+  if (!content) return null
+  const normalized = content.replace(/\r\n/g, '\n')
+  const want = targetShortId.toLowerCase()
+  let hitStart = -1
+  let hitEnd = -1
+  let occurrences = 0
+
+  forEachPlainMarkdownSegment(normalized, (segment, offset) => {
+    const re = new RegExp(WIKI_LINK_REGEX.source, 'gi')
+    let m: RegExpExecArray | null
+    while ((m = re.exec(segment)) !== null) {
+      if (m[1]?.toLowerCase() === want) {
+        occurrences++
+        if (hitStart === -1) {
+          hitStart = offset + m.index
+          hitEnd = hitStart + m[0].length
+        }
+      }
+    }
+  })
+
+  if (hitStart === -1) return null
+
+  const lineStart = hitStart === 0 ? 0 : normalized.lastIndexOf('\n', hitStart - 1) + 1
+  const nextNl = normalized.indexOf('\n', hitEnd)
+  const lineEnd = nextNl === -1 ? normalized.length : nextNl
+
+  let lineNumber = 1
+  for (let i = 0; i < lineStart; i++) {
+    if (normalized[i] === '\n') lineNumber++
+  }
+
+  const rawLine = normalized.slice(lineStart, lineEnd)
+  if (rawLine.length <= BROKEN_LINK_SNIPPET_MAX) {
+    return { lineNumber, snippet: rawLine.trim(), occurrences }
+  }
+
+  const relStart = hitStart - lineStart
+  const relEnd = hitEnd - lineStart
+  const matchLen = relEnd - relStart
+  const budget = Math.max(0, BROKEN_LINK_SNIPPET_MAX - matchLen)
+  const leftBudget = Math.floor(budget * 0.4)
+  const rightBudget = budget - leftBudget
+
+  let winStart = Math.max(0, relStart - leftBudget)
+  let winEnd = Math.min(rawLine.length, relEnd + rightBudget)
+  if (winStart === 0) {
+    winEnd = Math.min(rawLine.length, Math.max(relEnd, BROKEN_LINK_SNIPPET_MAX))
+  } else if (winEnd === rawLine.length) {
+    winStart = Math.max(0, Math.min(relStart, rawLine.length - BROKEN_LINK_SNIPPET_MAX))
+  }
+
+  const prefix = winStart > 0 ? '…' : ''
+  const suffix = winEnd < rawLine.length ? '…' : ''
+  const snippet = `${prefix}${clampSurrogateSlice(rawLine, winStart, winEnd).trim()}${suffix}`
+  return { lineNumber, snippet, occurrences }
+}
+
 export async function previewHygieneSweep(
   db: Db,
   locale: Locale = DEFAULT_LOCALE,
@@ -300,44 +384,15 @@ export async function previewHygieneSweep(
   const rows = await db
     .select()
     .from(entries)
-    .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt)))
+    .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql(now)))
     .orderBy(asc(entries.shortId))
 
   const index = buildUniqueSlugIndex(rows, now)
-  const dirtyTitles: HygieneSweepDirtyTitle[] = []
   const deterministicCandidates: HygieneSweepCandidate[] = []
-  const suspectTruncated: HygieneSweepFlag[] = []
   const unresolvedLegacyRefs: HygieneSweepUnresolvedLegacyRef[] = []
-  const reasonSep = locale === 'en' ? '; ' : '；'
+  const structureNotices: HygieneSweepNotice[] = []
 
   for (const row of rows) {
-    const titleReasons = getDirtyTitleReasons(row.title)
-    if (titleReasons.length > 0) {
-      const trimmedLen = row.title.trim().length
-      const parts: string[] = []
-      if (titleReasons.includes('too_long')) {
-        parts.push(
-          t(locale, 'hygiene.dirtyTitleTooLong', {
-            count: trimmedLen,
-            max: ENTRY_TITLE_RECOMMENDED_MAX,
-          }),
-        )
-      }
-      if (titleReasons.includes('has_date')) {
-        parts.push(t(locale, 'hygiene.dirtyTitleHasDate'))
-      }
-      dirtyTitles.push({
-        id: row.id,
-        shortId: row.shortId,
-        title: row.title,
-        isPinned: row.isPinned,
-        bootMode: row.bootMode,
-        titleChars: trimmedLen,
-        reasons: titleReasons,
-        reason: parts.join(reasonSep),
-      })
-    }
-
     const inspected = inspectDeterministicFixes(row, index)
     if (inspected.plan) deterministicCandidates.push(inspected.plan.candidate)
     if (inspected.unresolvedRefs.length > 0) {
@@ -351,20 +406,41 @@ export async function previewHygieneSweep(
       })
     }
 
-    if (row.title.length >= 40 && titleReasons.length > 0 && row.content.trim().length < 220) {
-      suspectTruncated.push({
+    const bootMode = effectiveBootMode(row)
+    const notices = lintEntryHygiene(
+      {
+        title: row.title,
+        content: row.content,
+        summary: row.summary,
+        isPinned: row.isPinned,
+        bootMode: row.bootMode,
+        topics: row.topics,
+        isUpdate: false,
+      },
+      locale,
+    ).filter(
+      (w) =>
+        HYGIENE_NOTICE_CODE_SET.has(w.code) &&
+        (w.code !== 'pinned_missing_summary' || bootMode === 'index'),
+    )
+
+    if (notices.length > 0) {
+      structureNotices.push({
         id: row.id,
         shortId: row.shortId,
         title: row.title,
         isPinned: row.isPinned,
         bootMode: row.bootMode,
-        charCount: row.content.length,
-        reason: t(locale, 'hygiene.suspectTruncatedReason'),
+        projects: row.projects,
+        realms: row.realms,
+        contentChars: row.content.length,
+        codes: notices.map((w) => w.code as HygieneSweepNoticeCode),
+        messages: notices.map((w) => w.message),
       })
     }
   }
 
-  // 零 LLM 扫描全库悬空断链：出链目标不存在、已被移入回收站或已过期
+  // 零 LLM 扫描全库悬空断链：出链目标不存在、在回收站或已过期，并提取正文命中行摘录
   const activeIds = rows.map((r) => r.id)
   const brokenLinks: HygieneSweepBrokenLink[] = []
   if (activeIds.length) {
@@ -382,6 +458,7 @@ export async function previewHygieneSweep(
         .select({
           shortId: entries.shortId,
           title: entries.title,
+          isDeleted: sql<boolean>`${entries.deletedAt} is not null`,
           isLive: sql<boolean>`(${entries.deletedAt} is null and (${stillValidSql(now)}))`,
         })
         .from(entries)
@@ -393,11 +470,21 @@ export async function previewHygieneSweep(
       for (const link of linkRows) {
         const target = targetByShort.get(link.targetShortId)
         if (target?.isLive) continue
+        const src = rowById.get(link.sourceEntryId)
+        const status: HygieneSweepBrokenLinkStatus = !target
+          ? 'missing'
+          : target.isDeleted
+            ? 'deleted'
+            : 'expired'
+        const hit = src ? findWikiLinkSnippet(src.content, link.targetShortId) : null
         const list = brokenBySource.get(link.sourceEntryId) ?? []
         list.push({
           targetShortId: link.targetShortId,
-          status: target ? 'deleted' : 'missing',
+          status,
           targetTitle: target ? target.title : null,
+          lineNumber: hit?.lineNumber ?? null,
+          snippet: hit?.snippet ?? null,
+          ...(hit && hit.occurrences > 1 ? { occurrences: hit.occurrences } : {}),
         })
         brokenBySource.set(link.sourceEntryId, list)
       }
@@ -420,12 +507,10 @@ export async function previewHygieneSweep(
 
   return {
     totalScanned: rows.length,
-    dirtyTitleCount: dirtyTitles.length,
-    dirtyTitles,
     deterministicCandidates,
-    suspectTruncated,
     brokenLinks,
     unresolvedLegacyRefs,
+    structureNotices,
   }
 }
 
@@ -443,7 +528,7 @@ export async function applyHygieneSweep(
     const rows = await tx
       .select()
       .from(entries)
-      .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt)))
+      .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql(now)))
       .orderBy(asc(entries.shortId))
 
     const index = buildUniqueSlugIndex(rows, now)
@@ -451,9 +536,13 @@ export async function applyHygieneSweep(
     const updatedShorts: string[] = []
     const tidyTransitions: TidyCheckedVersionTransition[] = []
     let skippedCount = 0
+    let matchedAllow = 0
 
     for (const row of rows) {
-      if (allowSet && !allowSet.has(row.shortId)) continue
+      if (allowSet) {
+        if (!allowSet.has(row.shortId)) continue
+        matchedAllow++
+      }
       const plan = computeDeterministicFixes(row, index)
       if (!plan) {
         if (allowSet) skippedCount++
@@ -519,6 +608,10 @@ export async function applyHygieneSweep(
         fromVersion: row.version,
         toVersion: updated.version,
       })
+    }
+
+    if (allowSet) {
+      skippedCount += allowSet.size - matchedAllow
     }
 
     if (tidyTransitions.length) {

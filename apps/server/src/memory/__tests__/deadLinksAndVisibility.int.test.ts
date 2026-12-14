@@ -678,11 +678,13 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
       (item) => item.shortId === expiredLinker.entry.shortId,
     )
     expect(brokenExpired?.targets).toEqual([
-      {
+      expect.objectContaining({
         targetShortId: expiredTarget.entry.shortId,
-        status: 'deleted',
+        status: 'expired',
         targetTitle: '已过期旧配置',
-      },
+        lineNumber: 1,
+        snippet: expect.stringContaining(`[[${expiredTarget.entry.shortId}]]`),
+      }),
     ])
     // 过期词条既不作为自动改写目标，也不因同主题名阻断改写到活跃词条
     const rewriteCandidate = preview.deterministicCandidates.find(

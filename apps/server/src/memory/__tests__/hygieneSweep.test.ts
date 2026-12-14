@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { entries } from '../../db/schema'
-import { buildUniqueSlugIndex, inspectDeterministicFixes, type TargetEntry } from '../hygieneSweep'
+import {
+  buildUniqueSlugIndex,
+  findWikiLinkSnippet,
+  inspectDeterministicFixes,
+  type TargetEntry,
+} from '../hygieneSweep'
 import { extractUnresolvedWikiLinks } from '../linkLiveness'
 
 type EntryRow = typeof entries.$inferSelect
@@ -133,5 +138,34 @@ describe('hygieneSweep 非短 ID 双链改写与断链提取纯函数', () => {
         [{ shortId: 'm-234bbb' }],
       ),
     ).toEqual(['m-234ccc'])
+  })
+
+  it('findWikiLinkSnippet 跳过代码块与行内代码，定位真实命中行号并居中裁剪超长行', () => {
+    const content = [
+      '第一行忽略代码块里的引用：',
+      '```md',
+      '参考 [[m-234ccc]] 应跳过',
+      '```',
+      '第五行行内代码 `[[m-234ccc]]` 也应跳过。',
+      '第六行正式引用 [[m-234ccc|生产网关]] 在这里生效，再次提及 [[m-234ccc]]。',
+    ].join('\n')
+
+    expect(findWikiLinkSnippet(content, 'm-234ccc')).toEqual({
+      lineNumber: 6,
+      snippet: '第六行正式引用 [[m-234ccc|生产网关]] 在这里生效，再次提及 [[m-234ccc]]。',
+      occurrences: 2,
+    })
+
+    const longLine = `${'😀'.repeat(50)}参见 [[m-234ddd]] 即可${'🚀'.repeat(50)}`
+    const clipped = findWikiLinkSnippet(longLine, 'm-234ddd')
+    expect(clipped?.lineNumber).toBe(1)
+    expect(clipped?.occurrences).toBe(1)
+    expect(clipped?.snippet).toContain('[[m-234ddd]]')
+    expect(clipped?.snippet.length).toBeLessThanOrEqual(122)
+    expect(clipped?.snippet.startsWith('…')).toBe(true)
+    expect(clipped?.snippet.endsWith('…')).toBe(true)
+    // 校验裁剪不会拆断 UTF-16 代理对（无孤立高低代理码元）
+    const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+    expect(loneSurrogate.test(clipped!.snippet)).toBe(false)
   })
 })

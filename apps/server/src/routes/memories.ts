@@ -80,7 +80,7 @@ const hygienePreviewRoute = createRoute({
   method: 'post',
   path: '/console/entries/hygiene/preview',
   tags: ['console'],
-  summary: '扫描全库记忆结构与旧路径断链，返回确定性预清洗预览与异常标注清单',
+  summary: '扫描全库活跃记忆的重复标题、双链引用与结构规范，返回自动修复预览与提醒清单',
   responses: { 200: jsonResponse('体检预览', HygieneSweepPreviewResponse), ...errors },
 })
 

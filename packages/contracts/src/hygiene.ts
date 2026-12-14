@@ -32,6 +32,24 @@ export const PINNED_FULL_SOFT_WARN_CHARS = 1_200
 export const TOPICS_SOFT_WARN_MAX = 8
 const PINNED_SUMMARY_THRESHOLD_CHARS = 1_500
 
+// 计算标题视觉等效字数：忽略变体选择符与零宽字符，ASCII 字符按 0.5 计，其余字符（汉字、全角符号等）按 1 计，向上取整
+export function getTitleVisualLength(title: string): number {
+  let units = 0
+  for (const ch of title.trim()) {
+    const cp = ch.codePointAt(0)!
+    if (
+      (cp >= 0xfe00 && cp <= 0xfe0f) ||
+      (cp >= 0xe0100 && cp <= 0xe01ef) ||
+      (cp >= 0x200b && cp <= 0x200d) ||
+      cp === 0xfeff
+    ) {
+      continue
+    }
+    units += cp <= 0x7f ? 0.5 : 1
+  }
+  return Math.ceil(units)
+}
+
 const TITLE_DATE_RE =
   /(?:20\d{2}[-./年]\d{1,2}(?:[-./月]\d{1,2}日?)?|(?<![0-9a-zA-Z])\d{2}-\d{2}(?![0-9a-zA-Z]))/
 const H1_HEADING_RE = /^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/
@@ -204,14 +222,15 @@ export function lintEntryHygiene(
   const effectiveMode: 'none' | 'index' | 'full' =
     input.bootMode ?? (input.isPinned ? 'full' : 'none')
 
-  if (title.length > ENTRY_TITLE_RECOMMENDED_MAX) {
+  const titleVisualLen = getTitleVisualLength(title)
+  if (titleVisualLen > ENTRY_TITLE_RECOMMENDED_MAX) {
     warnings.push({
       code: 'title_too_long',
       message: pickLocale(
         locale,
-        `标题共 ${title.length} 字（建议 ${ENTRY_TITLE_RECOMMENDED_MAX} 字以内，保持简短稳定）`,
-        `標題共 ${title.length} 字（建議 ${ENTRY_TITLE_RECOMMENDED_MAX} 字以內，保持簡短穩定）`,
-        `Title is ${title.length} chars (recommended <= ${ENTRY_TITLE_RECOMMENDED_MAX} chars; keep it short and stable)`,
+        `标题偏长（折合 ${titleVisualLen} 字，建议 ${ENTRY_TITLE_RECOMMENDED_MAX} 字以内，保持简短稳定）`,
+        `標題偏長（折合 ${titleVisualLen} 字，建議 ${ENTRY_TITLE_RECOMMENDED_MAX} 字以內，保持簡短穩定）`,
+        `Title is too long (recommended <= ${ENTRY_TITLE_RECOMMENDED_MAX} CJK or ${ENTRY_TITLE_RECOMMENDED_MAX * 2} Latin chars; keep it short and stable)`,
       ),
     })
   }
@@ -393,7 +412,7 @@ export type DirtyTitleReason = z.infer<typeof DirtyTitleReason>
 export function getDirtyTitleReasons(title: string): DirtyTitleReason[] {
   const trimmed = title.trim()
   const reasons: DirtyTitleReason[] = []
-  if (trimmed.length > ENTRY_TITLE_RECOMMENDED_MAX) reasons.push('too_long')
+  if (getTitleVisualLength(trimmed) > ENTRY_TITLE_RECOMMENDED_MAX) reasons.push('too_long')
   if (TITLE_DATE_RE.test(trimmed)) reasons.push('has_date')
   return reasons
 }
@@ -437,21 +456,16 @@ export const HygieneSweepCandidate = z.object({
 })
 export type HygieneSweepCandidate = z.infer<typeof HygieneSweepCandidate>
 
-export const HygieneSweepFlag = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  isPinned: z.boolean(),
-  bootMode: SweepBootMode.optional(),
-  charCount: z.number().int(),
-  reason: z.string(),
-})
-export type HygieneSweepFlag = z.infer<typeof HygieneSweepFlag>
+export const HygieneSweepBrokenLinkStatus = z.enum(['missing', 'deleted', 'expired'])
+export type HygieneSweepBrokenLinkStatus = z.infer<typeof HygieneSweepBrokenLinkStatus>
 
 export const HygieneSweepBrokenLinkTarget = z.object({
   targetShortId: ShortId,
-  status: z.enum(['missing', 'deleted']),
+  status: HygieneSweepBrokenLinkStatus,
   targetTitle: z.string().nullable(),
+  lineNumber: z.number().int().positive().nullable().optional(),
+  snippet: z.string().nullable().optional(),
+  occurrences: z.number().int().positive().optional(),
 })
 export type HygieneSweepBrokenLinkTarget = z.infer<typeof HygieneSweepBrokenLinkTarget>
 
@@ -475,26 +489,35 @@ export const HygieneSweepUnresolvedLegacyRef = z.object({
 })
 export type HygieneSweepUnresolvedLegacyRef = z.infer<typeof HygieneSweepUnresolvedLegacyRef>
 
-export const HygieneSweepDirtyTitle = z.object({
+export const HYGIENE_SWEEP_NOTICE_CODES = [
+  'pinned_missing_summary',
+  'pinned_oversized',
+  'title_has_date_or_log',
+  'content_has_changelog',
+] as const
+export const HygieneSweepNoticeCode = z.enum(HYGIENE_SWEEP_NOTICE_CODES)
+export type HygieneSweepNoticeCode = z.infer<typeof HygieneSweepNoticeCode>
+
+export const HygieneSweepNotice = z.object({
   id: z.uuid(),
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
   bootMode: SweepBootMode.optional(),
-  titleChars: z.number().int(),
-  reasons: z.array(DirtyTitleReason),
-  reason: z.string(),
+  projects: z.array(z.string()).optional(),
+  realms: z.array(z.string()).optional(),
+  contentChars: z.number().int(),
+  codes: z.array(HygieneSweepNoticeCode),
+  messages: z.array(z.string()),
 })
-export type HygieneSweepDirtyTitle = z.infer<typeof HygieneSweepDirtyTitle>
+export type HygieneSweepNotice = z.infer<typeof HygieneSweepNotice>
 
 export const HygieneSweepPreviewResponse = z.object({
   totalScanned: z.number().int(),
-  dirtyTitleCount: z.number().int(),
-  dirtyTitles: z.array(HygieneSweepDirtyTitle).optional(),
   deterministicCandidates: z.array(HygieneSweepCandidate),
-  suspectTruncated: z.array(HygieneSweepFlag),
-  brokenLinks: z.array(HygieneSweepBrokenLink).optional(),
-  unresolvedLegacyRefs: z.array(HygieneSweepUnresolvedLegacyRef).optional(),
+  brokenLinks: z.array(HygieneSweepBrokenLink),
+  unresolvedLegacyRefs: z.array(HygieneSweepUnresolvedLegacyRef),
+  structureNotices: z.array(HygieneSweepNotice),
 })
 export type HygieneSweepPreviewResponse = z.infer<typeof HygieneSweepPreviewResponse>
 

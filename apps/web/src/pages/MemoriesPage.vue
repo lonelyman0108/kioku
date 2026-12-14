@@ -312,7 +312,11 @@ watch(
 )
 
 const lastOpenedId = ref<string | null>(null)
+const pendingEditShortId = ref<string | null>(null)
 watch(selectedId, async (id, prev) => {
+  if (pendingEditShortId.value && pendingEditShortId.value !== id) {
+    pendingEditShortId.value = null
+  }
   if (prev && prev !== id && queryClient.getQueryData(['entry', prev])) {
     lastOpenedId.value = prev
   }
@@ -345,6 +349,17 @@ watch(
     if (createFlag !== '1' && createFlag !== 'true') return
     createOpen.value = true
     void router.replace(withQuery({ create: null }))
+  },
+  { immediate: true },
+)
+
+// 支持通过 ?id=...&edit=1 直达记忆编辑态并清理地址栏参数
+watch(
+  () => [selectedId.value, route.query.edit] as const,
+  ([sid, editFlag]) => {
+    if (editFlag !== '1' && editFlag !== 'true') return
+    if (sid) pendingEditShortId.value = sid
+    void router.replace(withQuery({ edit: null }))
   },
   { immediate: true },
 )
@@ -774,7 +789,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
       :rail-title="t('memories.page.railTitle')"
       :main-label="t('memories.page.mainLabel')"
     >
-      <template #rail="{ closeRail }">
+      <template #rail>
         <MemoryIndexRail
           :tab="tab"
           :pinned-group="pinnedGroup"
@@ -791,7 +806,6 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
           @update:project="(v) => setFilter('project', v, true)"
           @update:realm="(v) => setFilter('realm', v, true)"
           @update:runtime="(v) => setFilter('runtime', v, true)"
-          @open-hygiene="(closeRail(), (hygieneOpen = true))"
         />
       </template>
 
@@ -901,6 +915,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
             :facets="facets"
             :fullscreen="isFullscreen"
             :show-back="isPhone"
+            :auto-edit="pendingEditShortId === selectedId"
             @changed="onChanged"
             @deleted="onDeleted"
             @restored="onRestored"
@@ -909,6 +924,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
             @open-hygiene="hygieneOpen = true"
             @toggle-fullscreen="toggleFullscreen"
             @back="select(null)"
+            @auto-edit-handled="pendingEditShortId = null"
           />
         </div>
         <div v-else class="flex flex-1 items-center justify-center p-6">

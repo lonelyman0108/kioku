@@ -577,24 +577,68 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     // 结构检查不伪造新的核实时间
     expect(cleanedDetail.entry.verifiedAt).toBe(initialVerifiedAt)
 
-    // 悬空断链与待规范标题扫描：目标已软删除（deleted）、目标不存在（missing）及含日期/超长标题均应报告
+    // 悬空断链（deleted/expired/missing + 命中行摘录）、4 项结构提醒与过期源记忆过滤
     const datedEntry = await entrySvc.create(
       consoleScope,
       entryInput({
-        title: '生产发布排障复盘记录与网络拓扑变更说明（2026-04-01 更新）',
-        content: '保留详细排障记录与定位结论，避免正文过短触发疑似残缺。'.repeat(10),
+        title: '生产发布排障复盘（2026-04-01 更新）',
+        content: '## 更新日志\n- 2026-04-01 补充记录\n\n保留详细排障结论。',
+      }),
+    )
+    const englishLongTitleEntry = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: 'workstation-mini.example.com Core TCC 权限排障',
+        content: '含长英文主机名的正常短标题不应触发结构提醒。',
+      }),
+    )
+    const indexMissingSummary = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '目录常驻缺概要示例',
+        content: '目录常驻但未补充现行概要。',
+        bootMode: 'index',
+      }),
+    )
+    const oversizedScopedFull = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '限定项目超长常驻',
+        summary: '已有概要但全文常驻超长。',
+        content: '规范细则说明。'.repeat(220),
+        bootMode: 'full',
+        projects: ['kioku'],
       }),
     )
     const tempTarget = await entrySvc.create(
       consoleScope,
       entryInput({ title: '临时引用目标', content: '即将删除。' }),
     )
+    const expiredTarget = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '即将过期的目标', content: '将被设为已过期。' }),
+    )
+    const expiredSource = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '已过期源记忆（2026-01-01）',
+        content: '# 已过期源记忆（2026-01-01）\n\n引用 [[m-zzzz88]]，但源记忆自身已过期不应扫描。',
+      }),
+    )
+    await database.db
+      .update(entries)
+      .set({ validTo: new Date('2020-01-01T00:00:00.000Z') })
+      .where(sql`${entries.id} in (${expiredTarget.entry.id}, ${expiredSource.entry.id})`)
+
     const missingId = 'm-zzzz99'
     const linker = await entrySvc.create(
       consoleScope,
       entryInput({
-        title: '包含断链的词条',
-        content: `引用已删 [[${tempTarget.entry.shortId}]] 以及不存在 [[${missingId}]]。`,
+        title: '包含断链的记忆',
+        content: [
+          '第一行普通说明。',
+          `引用回收站 [[${tempTarget.entry.shortId}]]、已过期 [[${expiredTarget.entry.shortId}]] 以及不存在 [[${missingId}]]。`,
+        ].join('\n'),
       }),
     )
     await entrySvc.remove(consoleScope, tempTarget.entry.shortId)
@@ -607,12 +651,42 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
         })
       ).json(),
     )
-    expect(brokenPreview.dirtyTitleCount).toBeGreaterThanOrEqual(1)
-    const dirtyItem = brokenPreview.dirtyTitles?.find((d) => d.shortId === datedEntry.entry.shortId)
-    expect(dirtyItem).toBeTruthy()
-    expect(dirtyItem?.reasons).toEqual(['too_long', 'has_date'])
-    expect(dirtyItem?.reason).toContain('日期')
-    const brokenItem = brokenPreview.brokenLinks?.find((b) => b.shortId === linker.entry.shortId)
+
+    // 已过期源记忆不应出现在候选、断链或结构提醒中
+    expect(
+      brokenPreview.deterministicCandidates.some((c) => c.shortId === expiredSource.entry.shortId),
+    ).toBe(false)
+    expect(brokenPreview.brokenLinks.some((b) => b.shortId === expiredSource.entry.shortId)).toBe(
+      false,
+    )
+    expect(
+      brokenPreview.structureNotices.some((n) => n.shortId === expiredSource.entry.shortId),
+    ).toBe(false)
+
+    // 含英文主机名的正常标题不触发结构提醒
+    expect(
+      brokenPreview.structureNotices.some((n) => n.shortId === englishLongTitleEntry.entry.shortId),
+    ).toBe(false)
+
+    // 4 项结构提醒均准确检出
+    const datedNotice = brokenPreview.structureNotices.find(
+      (n) => n.shortId === datedEntry.entry.shortId,
+    )
+    expect(datedNotice?.codes).toEqual(
+      expect.arrayContaining(['title_has_date_or_log', 'content_has_changelog']),
+    )
+    const indexNotice = brokenPreview.structureNotices.find(
+      (n) => n.shortId === indexMissingSummary.entry.shortId,
+    )
+    expect(indexNotice?.codes).toEqual(['pinned_missing_summary'])
+    const oversizedNotice = brokenPreview.structureNotices.find(
+      (n) => n.shortId === oversizedScopedFull.entry.shortId,
+    )
+    expect(oversizedNotice?.codes).toEqual(['pinned_oversized'])
+    expect(oversizedNotice?.projects).toEqual(['kioku'])
+
+    // 断链精准区分 deleted / expired / missing 并附带行号与摘录
+    const brokenItem = brokenPreview.brokenLinks.find((b) => b.shortId === linker.entry.shortId)
     expect(brokenItem).toBeTruthy()
     expect(brokenItem?.targets).toEqual(
       expect.arrayContaining([
@@ -620,11 +694,22 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
           targetShortId: tempTarget.entry.shortId,
           status: 'deleted',
           targetTitle: '临时引用目标',
+          lineNumber: 2,
+          snippet: expect.stringContaining(`[[${tempTarget.entry.shortId}]]`),
+        }),
+        expect.objectContaining({
+          targetShortId: expiredTarget.entry.shortId,
+          status: 'expired',
+          targetTitle: '即将过期的目标',
+          lineNumber: 2,
+          snippet: expect.stringContaining(`[[${expiredTarget.entry.shortId}]]`),
         }),
         expect.objectContaining({
           targetShortId: missingId,
           status: 'missing',
           targetTitle: null,
+          lineNumber: 2,
+          snippet: expect.stringContaining(`[[${missingId}]]`),
         }),
       ]),
     )

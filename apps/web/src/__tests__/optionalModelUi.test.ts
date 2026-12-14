@@ -286,16 +286,26 @@ describe('按需模型状态提示与可关闭横幅', () => {
     }
   })
 
-  it('OrganizeIndexRail 无对话模型时保留置灰整理按钮与无需模型标签，无嵌入时标注基础匹配', async () => {
+  it('OrganizeIndexRail 无对话模型时保留结构检查主按钮与置灰整理按钮及路径提示，无嵌入时标注基础匹配', async () => {
     setLocalePreference('zh-CN')
     const noChatHtml = await renderSsr(OrganizeIndexRail, makeBaseRailProps())
+    expect(noChatHtml).toContain('整理')
+    expect(noChatHtml).not.toContain('发起整理')
     expect(noChatHtml).toContain('结构检查')
-    expect(noChatHtml).toContain('无需模型')
-    expect(noChatHtml).toContain('需对话模型')
+    expect(noChatHtml).not.toContain('无需模型')
+    expect(noChatHtml).not.toContain('需对话模型')
+    expect(noChatHtml).not.toContain('前往配置模型')
+    expect(noChatHtml).not.toContain('前往功能选用')
     expect(noChatHtml).toContain('增量整理')
     expect(noChatHtml).toContain('规范整理')
     expect(noChatHtml).toContain('查重与关联')
-    expect(noChatHtml).toContain('需启用整理对话模型后使用')
+    expect(noChatHtml).toContain('配置对话模型后可用（设置 → 模型库）')
+
+    const noChatRoutingHtml = await renderSsr(
+      OrganizeIndexRail,
+      makeBaseRailProps({ modelConfigTab: 'routing' }),
+    )
+    expect(noChatRoutingHtml).toContain('选用对话模型后可用（设置 → 功能选用）')
 
     const chatNoEmbedHtml = await renderSsr(
       OrganizeIndexRail,
@@ -308,7 +318,8 @@ describe('按需模型状态提示与可关闭横幅', () => {
     )
     expect(chatNoEmbedHtml).toContain('基础匹配')
     expect(chatNoEmbedHtml).toContain('未启用嵌入模型：当前按双链、同项目与全文匹配')
-    expect(chatNoEmbedHtml).not.toContain('需对话模型')
+    expect(chatNoEmbedHtml).not.toContain('配置对话模型后可用')
+    expect(chatNoEmbedHtml).not.toContain('选用对话模型后可用')
 
     const fullHtml = await renderSsr(
       OrganizeIndexRail,

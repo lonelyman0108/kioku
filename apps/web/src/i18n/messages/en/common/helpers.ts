@@ -38,12 +38,13 @@ export const enCommonHelpersMessages = {
   'transferHelper.validationFailed': 'Validation failed: {detail}',
 
   'titleHint.createLongAndLog':
-    'Title is {length} chars and includes a date; keep it short and stable (under {max} chars)',
+    'Title is too long (~{length} CJK-equivalent chars) and includes a date; keep it short and stable (<= {max} CJK or {latinMax} Latin chars)',
   'titleHint.createLog':
     'Title includes a date; use a stable topic name and record updates in content or history',
   'titleHint.editLongAndLog':
-    'Title is {length} chars and includes a date; keep it under {max} chars and move notes to the change summary',
-  'titleHint.tooLong': 'Title is {length} chars (recommended under {max} chars, short and stable)',
+    'Title is too long (~{length} CJK-equivalent chars) and includes a date; keep it <= {max} CJK or {latinMax} Latin chars and move notes to the change summary',
+  'titleHint.tooLong':
+    'Title is too long (~{length} CJK-equivalent chars; recommended <= {max} CJK or {latinMax} Latin chars, short and stable)',
   'titleHint.editLog':
     'Title includes a date; keep a stable topic name and put update notes in the change summary',
 

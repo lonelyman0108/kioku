@@ -34,11 +34,13 @@ export const zhCNCommonHelpersMessages = {
   'transferHelper.invalidKiokuFormat': '格式不符合 Kioku 导出文件规范',
   'transferHelper.validationFailed': '文件校验失败：{detail}',
 
-  'titleHint.createLongAndLog': '标题共 {length} 字且包含日期，建议控制在 {max} 字内，保持简短稳定',
+  'titleHint.createLongAndLog':
+    '标题折合 {length} 字且包含日期，建议控制在 {max} 个中文字（{latinMax} 个英文字符）内，保持简短稳定',
   'titleHint.createLog': '标题包含日期，建议保持稳定主题名，正文或后续变更再记录演进',
   'titleHint.editLongAndLog':
-    '标题共 {length} 字且包含日期，建议控制在 {max} 字内，将变动记录写入变更说明',
-  'titleHint.tooLong': '标题共 {length} 字（建议 {max} 字以内，保持简短稳定）',
+    '标题折合 {length} 字且包含日期，建议控制在 {max} 个中文字（{latinMax} 个英文字符）内，将变动记录写入变更说明',
+  'titleHint.tooLong':
+    '标题折合 {length} 字（建议 {max} 个中文字或 {latinMax} 个英文字符以内，保持简短稳定）',
   'titleHint.editLog': '标题包含日期，建议保持稳定主题名，改动记录写入变更说明',
 
   'credentialsHelper.duplicateField': '字段键名 {name} 重复',
