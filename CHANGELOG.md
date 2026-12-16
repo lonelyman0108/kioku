@@ -2,6 +2,50 @@
 
 ## [未发布]
 
+## [1.5.0] - 2026-12-16
+
+Compatible with `api: 3` with no database migrations required (remains on the 15-table flat schema `0000`–`0014`).
+
+### Features
+
+- **Hot-Toggleable Managed Credentials Feature Switch**: Added the instance-level `settings.features` switch (`{ credentials: true }` by default, zero DDL) configurable during `/setup` and hot-toggleable in **Settings › Access › System Features** (`/settings/features`, expanding Settings to 3 groups / 10 items) with `ConsequenceModal` confirmation dialogs (`tone="error"` for disabling and `tone="primary"` for re-enabling). Disabling retains dormant encrypted credentials and master-key rotation, returns `403 credentials_disabled` on all 8 credential endpoints and credential-bearing transfers without polluting audit logs, unregisters the 3 credential MCP tools and trims session instructions, enforces `false` credential permissions during key issuance and device approval (preventing post-approval TOCTOU), blocks `false -> true` privilege escalation on key updates, hides header/`⌘K` credential entries with zero-request placeholders on `/credentials`, and logs changes under `settings.features_update` (#322, #323).
+- **Multi-Dimensional Sorting & Relevance Override for Memories and Credentials**: Added server-backed multi-dimensional sorting (`updated`, `created`, `recalled`, `chars` for memories; `updated`, `created`, `used`, `name` for credentials) with ascending/descending toggling, exact keyset cursor pagination, `localStorage` persistence, and compact sort menus. Active search queries default to relevance ranking while allowing explicit field-sort overrides, and default sorting for pinned full-boot memories prioritizes character count (#329, #330).
+- **Streamlined Hygiene Sweep Panel, Broken-Link Snippets & Structure Notices**: Consolidated the Hygiene Sweep entry point into the Organize left rail (keeping the direct link on 404 broken-link pages) and simplified the drawer to 3 sections (`Auto-fixable`, `Reference Issues`, `Structure Notices`). Calibrated visual title length (`getTitleVisualLength`: ASCII `0.5` / non-ASCII `1.0`, cap `32`) to eliminate false positives on English hostnames and repo names, filtered out expired memories from scans, classified broken links into `deleted` / `expired` / `missing` with line-numbered highlighted snippets skipping code blocks, and surfaced 4 deterministic structure notices (`pinned_missing_summary`, `pinned_oversized`, `title_has_date_or_log`, `content_has_changelog`) (#331).
+- **Optional Model Status Guidance & Dismissible Banners**: Introduced the zero-radius `ActionTooltip` primitive and refined optional-model states across Memories, Organize, Quick Capture, Schedules, and Suggestion cards—replacing alarming warnings with neutral dismissible banners (auto-resetting once models are configured), grouping chat-model-dependent Organize actions with accessible tooltips, and labeling chat-only cross-memory runs as basic matching (#326).
+
+### Bug Fixes & Security
+
+- **Outbound Secret Redaction for Auto-Capture & Query Embeddings**: Added unified dual-channel redaction (`scrubAutoCaptureText` and `prepareEmbeddingQuery`) combining the bounded managed-credential LRU and `@kioku/contracts` high-confidence secret matchers (including unclosed PEM private key body cleanup) across `turn_buffer` ingestion, episode extraction, rolling-episode merges, and outbound `recall` query embeddings—falling back silently to pure BM25 when a scrubbed query has no remaining semantic text, while keeping manual memory saves non-blocking (#321).
+- **Cross-Session Organize Prompt Field Clarity & `action` Fallback**: Explicitly declared `"kind": "update" | "distill_episode"` in trilingual cross-session organize prompts, clarified metadata headers in `tidy` rules to prevent false title rewrites on clean evergreen entries, and added tolerant fallback from `action` when `kind` is missing or blank while keeping invalid values fail-closed (#327).
+- **Cleanup of Residual Pending Suggestions for Purged Trash Entries**: Ensured expired trash physical cleanup also removes orphaned pending `dream_suggestions` referencing purged entries (#317).
+
+### Documentation, Evaluation & CI
+
+- **Trilingual Optional-Model Matrix & Model Selection Benchmark Guide**: Added the 4-tier Optional Models capability matrix across trilingual READMEs and deployment guides, and published the trilingual Model Selection & Reasoning Effort Reference Guide (`docs/model-selection.md`, `docs/zh-CN/model-selection.md`, `docs/zh-TW/model-selection.md`) based on 765 controlled benchmark runs (#325, #328).
+- **Expanded Retrieval Regression Evaluation & Hardened Quality Gates**: Built and expanded the real-PostgreSQL retrieval regression benchmark to 129 corpus entries and 69 queries across `core`, `multi-answer`, `near-duplicate`, `wiki-link`, `scene-conflict`, and `offTopic` slices; hardened web style, trilingual copy, security, brand, and `gitleaks` CI gates; and updated `.githooks/commit-msg` to allow standard human `Co-authored-by` trailers while blocking AI/Bot trailers (#316, #318, #319, #324).
+
+---
+
+兼容 `api: 3`，不包含数据库迁移（沿用 15 表扁平架构 `0000`–`0014`），可直接平滑升级。
+
+### 新功能
+
+- **系统功能开关与托管凭据热启停**：新增实例级零 DDL 功能开关 `settings.features`（默认 `{ credentials: true }`），支持在初始化向导 `/setup` 与「设置 › 接入 › 系统功能」（`/settings/features`，设置目录扩展为 3 组 10 项）中经 `ConsequenceModal` 二次确认随时热启停托管凭据；停用态保留休眠加密凭据与主密钥轮换重封，8 个凭据接口及含凭据导出导入统一返回 `403 credentials_disabled`（不污染审计日志），自动取消注册 3 个凭据 MCP 工具并裁剪会话引导，签发/审批密钥事务内收敛凭据权限为 `false` 且禁止更新提权，前端隐藏顶栏/`⌘K` 凭据入口并在 `/credentials` 零请求展示停用占位，变更写入 `settings.features_update` 审计（#322、#323）。
+- **记忆与凭据列表多维排序、正倒序切换与相关度覆盖**：为记忆列表（更新/创建/召回时间、字数）与凭据列表（更新/创建/最近使用时间、名称）新增服务端精确游标多维排序、正倒序翻转、`localStorage` 持久化与紧致排序菜单；搜索态默认按相关度排序并支持手动切换字段排序覆盖，全局全文常驻记忆默认按字数降序展示（#329、#330）。
+- **精简结构检查面板、断链行号摘录与结构提醒**：将结构检查入口统一收口至整理页左轨（保留 404 断链页直达入口），抽屉精简为「可自动修复 / 引用异常 / 结构提醒」三组；新增 `getTitleVisualLength` 视觉宽度计长消除英文主机名与仓库名标题误报，过滤已过期正式记忆，断链精确区分回收站/已过期/不存在并提取跳过代码块的上下文高亮摘录，同时呈现 4 项确定性结构提醒（目录常驻缺概要、全文常驻超长、标题含日期、正文含更新日志段落）（#331）。
+- **完善按需模型状态提示与可关闭横幅**：新增零圆角 `ActionTooltip` 原语并分层优化记忆页、整理页、随手记、定时计划与建议卡片的按需模型提示，将未配模型告警转为中性可关闭横幅（配好模型自动复位），无对话模型时分组置灰相关动作并配悬停说明，有对话无嵌入时清晰标注「基础匹配」（#326）。
+
+### 问题修复与安全
+
+- **自动捕获与查询嵌入出站密钥脱敏保护**：新增统一双通道脱敏（`scrubAutoCaptureText` 与 `prepareEmbeddingQuery`），并行合并托管凭据短 TTL LRU 与 `@kioku/contracts` 高置信密钥匹配（含未闭合 PEM 私钥主体清理），覆盖对话缓冲、会话摘要抽取、滚动摘要合并与查询嵌入出站链路；查询清洗后无有效语义时静默回退纯 BM25 不触发降级告警，同时保持手动写记忆仅提示不阻断（#321）。
+- **跨会话整理提示词字段规范与 `action` 兼容回退**：在三语跨会话整理提示词中显式声明 `"kind": "update" | "distill_episode"` 并澄清 `tidy` 标题元信息规则，减少误报改写；解析阶段在 `kind` 缺失或空白时兼容回退 `action`，非法值维持 fail-closed（#327）。
+- **清理回收站物理删除后残留的待确认建议**：修复回收站超期物理清理后仍残留关联 `pending` 整理建议的问题（#317）。
+
+### 文档、评测与门禁
+
+- **三语按需配置模型矩阵与模型选型实测指南**：在三语 README 与部署文档中新增零模型至全模型四档选配矩阵，并发布基于 765 次受控多轮实测的三语《模型选型与思考等级参考指南》（`docs/model-selection.md`、`docs/zh-CN/model-selection.md`、`docs/zh-TW/model-selection.md`）（#325、#328）。
+- **扩展检索回归评测基线与加固全仓质量门禁**：建立并扩展真实 PostgreSQL 检索回归评测集至 129 条语料、69 条查询（覆盖核心、多答案、近重复、双链扩散、场景冲突与无关负样本六大切片）；补齐前端样式、三语文案、安全、品牌及 CI `gitleaks` 密钥扫描门禁盲区；更新 `.githooks/commit-msg` 放行标准人类 `Co-authored-by` 协作署名并细化 AI/Bot 拦截（#316、#318、#319、#324）。
+
 ## [1.4.0] - 2026-12-13
 
 Compatible with `api: 3` and includes 2 incremental database migrations (`0013_credential_index_columns` and `0014_api_key_reveal_permission`, keeping the 15-table flat schema unchanged) that run automatically on startup with no database rebuild required.
