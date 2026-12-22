@@ -1,20 +1,32 @@
 import {
   DEFAULT_LOCALE,
   extractMarkdownOutline,
+  normalizeShortId,
   normalizeSlugList,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, ne, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, inArray, ne, notInArray, sql, type SQL } from 'drizzle-orm'
 
 import { textArraySql } from '../access/scope'
-import type { Db } from '../db/client'
+import { withTx, type Db } from '../db/client'
 import { entries } from '../db/schema'
 import { t } from '../i18n'
 import { ModelClientError, type ChatMessage } from '../models/client'
 import type { DreamFailedCooldownEntry } from '../models/store'
 import { clipChars } from '../recall/recall'
 import { inlineText } from '../recall/text'
-import { buildDreamMessages, sameRealms, type DreamPromptItem } from './dreamPrompt'
+import {
+  buildDreamMessages,
+  canFlowRealmInto,
+  sameRealms,
+  type DreamPromptItem,
+  type ParsedDreamProposal,
+} from './dreamPrompt'
+import {
+  insertDreamProposalInLockedTx,
+  prelockProposalSuggestionsInTx,
+} from './reorganizeSuggestions'
+import { countDistinctHabitSessions } from './rollingEpisode'
 
 export const DEFAULT_STANDARD_MAX_CALLS = 6
 export const MAX_STANDARD_SUBCALLS_PER_RUN = 12
@@ -545,6 +557,187 @@ export async function advanceDreamCheckedVersions(
     where ${entries.id} = v.id
       and ${entries.version} = v.ver
   `)
+}
+
+const SOURCE_DISC_SHORT_ID_RE = /^(?:from|reconcile):(m-[2-9a-hjkmnp-tv-z]{6,8})(?::v\d+)?$/
+
+export interface CommitDreamBatchParams {
+  watermarkRows: readonly Pick<
+    EntryRow,
+    'id' | 'shortId' | 'kind' | 'version' | 'dreamCheckedVersion'
+  >[]
+  proposals: readonly ParsedDreamProposal[]
+  rowById: ReadonlyMap<string, Pick<EntryRow, 'id' | 'version'>>
+  forceRegenerate?: boolean | undefined
+  blockAllWatermarkEpisodesOnDrop?: boolean | undefined
+}
+
+export interface CommitDreamBatchResult {
+  insertedIds: string[]
+  advancedCount: number
+}
+
+// 单事务原子提交批次建议与已整理版本水位：
+// 1. 按 entries.id ASC 一次性锁齐全部水位行与提议源词条，再按 dream_suggestions.id ASC 锁齐关联建议
+// 2. 若某条提议因并发删除、过期或版本漂移而放弃写入，阻止同提议内其他仍存活的会话摘要推进水位
+// 3. 仅当词条未删、未过期、版本与 dreamCheckedVersion 均未发生并发变化时才推进水位，消除同版本水位竞态
+export async function commitDreamBatchProposalsAndWatermarks(
+  db: Db,
+  params: CommitDreamBatchParams,
+): Promise<CommitDreamBatchResult> {
+  const uniqueEntryIds = [
+    ...new Set([
+      ...params.watermarkRows.map((r) => r.id),
+      ...params.proposals.flatMap((p) => p.entryIds),
+    ]),
+  ].sort()
+  if (!uniqueEntryIds.length) {
+    return { insertedIds: [], advancedCount: 0 }
+  }
+
+  return withTx(db, async (tx, now) => {
+    const lockedEntries = await tx
+      .select({
+        id: entries.id,
+        shortId: entries.shortId,
+        kind: entries.kind,
+        version: entries.version,
+        dreamCheckedVersion: entries.dreamCheckedVersion,
+        deletedAt: entries.deletedAt,
+        validTo: entries.validTo,
+      })
+      .from(entries)
+      .where(inArray(entries.id, uniqueEntryIds))
+      .orderBy(asc(entries.id))
+      .for('update')
+    const lockedById = new Map(lockedEntries.map((r) => [r.id, r]))
+    const watermarkEpisodeIdByShortId = new Map<string, string>()
+    for (const row of params.watermarkRows) {
+      if (row.kind === 'episode') {
+        watermarkEpisodeIdByShortId.set(normalizeShortId(row.shortId), row.id)
+      }
+    }
+
+    const blockedAdvanceIds = new Set<string>()
+    const validProposals: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
+
+    for (const prop of params.proposals) {
+      const versions = prop.entryIds.map((id) => params.rowById.get(id)?.version)
+      if (versions.some((v) => v === undefined)) continue
+      const concreteVersions = versions as number[]
+      const allValid = prop.entryIds.every((id, idx) => {
+        const locked = lockedById.get(id)
+        return (
+          locked !== undefined &&
+          locked.deletedAt === null &&
+          (locked.validTo === null || locked.validTo > now) &&
+          locked.version === concreteVersions[idx]
+        )
+      })
+      if (!allValid) {
+        for (let i = 0; i < prop.entryIds.length; i++) {
+          const eid = prop.entryIds[i]!
+          const locked = lockedById.get(eid)
+          if (
+            locked &&
+            locked.kind === 'episode' &&
+            locked.deletedAt === null &&
+            (locked.validTo === null || locked.validTo > now) &&
+            locked.version === concreteVersions[i]
+          ) {
+            blockedAdvanceIds.add(eid)
+          }
+        }
+        if (prop.actionDiscriminator) {
+          const m = SOURCE_DISC_SHORT_ID_RE.exec(prop.actionDiscriminator)
+          const srcId = m ? watermarkEpisodeIdByShortId.get(normalizeShortId(m[1]!)) : undefined
+          if (srcId) blockedAdvanceIds.add(srcId)
+        }
+        if (params.blockAllWatermarkEpisodesOnDrop) {
+          for (const row of params.watermarkRows) {
+            if (row.kind === 'episode') blockedAdvanceIds.add(row.id)
+          }
+        }
+        continue
+      }
+      validProposals.push({ prop, concreteVersions })
+    }
+
+    if (validProposals.length > 1) {
+      await prelockProposalSuggestionsInTx(tx, validProposals)
+    }
+
+    const insertedIds: string[] = []
+    for (const { prop, concreteVersions } of validProposals) {
+      const id = await insertDreamProposalInLockedTx(tx, now, prop, lockedById, concreteVersions, {
+        forceRegenerate: params.forceRegenerate,
+      })
+      if (id) insertedIds.push(id)
+    }
+
+    const advanceIds: string[] = []
+    const advanceVers: number[] = []
+    const seenAdvance = new Set<string>()
+    for (const row of params.watermarkRows) {
+      if (seenAdvance.has(row.id) || blockedAdvanceIds.has(row.id)) continue
+      const locked = lockedById.get(row.id)
+      if (!locked) continue
+      if (locked.deletedAt !== null) continue
+      if (locked.validTo !== null && locked.validTo <= now) continue
+      if (locked.version !== row.version) continue
+      if (locked.dreamCheckedVersion !== row.dreamCheckedVersion) continue
+      if (locked.dreamCheckedVersion >= row.version) continue
+      seenAdvance.add(row.id)
+      advanceIds.push(row.id)
+      advanceVers.push(row.version)
+    }
+
+    if (advanceIds.length > 0) {
+      const idArray = sql`array[${sql.join(
+        advanceIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )}]`
+      const verArray = sql`array[${sql.join(
+        advanceVers.map((ver) => sql`${ver}::int`),
+        sql`, `,
+      )}]`
+      await tx.execute(sql`
+        update ${entries}
+        set dream_checked_version = v.ver
+        from unnest(${idArray}, ${verArray}) as v(id, ver)
+        where ${entries.id} = v.id
+          and ${entries.version} = v.ver
+          and ${entries.dreamCheckedVersion} < v.ver
+      `)
+    }
+
+    return { insertedIds, advancedCount: advanceIds.length }
+  })
+}
+
+export function filterHabitCrossProposals(
+  proposals: readonly ParsedDreamProposal[],
+  byId: ReadonlyMap<string, EntryRow>,
+  taskRealms: readonly string[],
+  clusterDiscriminator: string,
+  minDistinctSessions: number,
+): ParsedDreamProposal[] {
+  const out: ParsedDreamProposal[] = []
+  for (const prop of proposals) {
+    if (prop.kind === 'distill_episode') {
+      const chosenEps = prop.entryIds
+        .map((id) => byId.get(id))
+        .filter((r): r is EntryRow => r !== undefined && r.kind === 'episode')
+      if (chosenEps.length < 2 || countDistinctHabitSessions(chosenEps) < minDistinctSessions) {
+        continue
+      }
+    } else if (prop.kind === 'update') {
+      const target = prop.entryIds[0] ? byId.get(prop.entryIds[0]) : undefined
+      if (!target || !canFlowRealmInto(target.realms, taskRealms)) continue
+    }
+    out.push({ ...prop, actionDiscriminator: clusterDiscriminator })
+  }
+  return out
 }
 
 export function notInDreamCooldownSql(

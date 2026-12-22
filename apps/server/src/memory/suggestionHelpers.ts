@@ -285,30 +285,6 @@ export async function insertArchiveNotes(
   }
 }
 
-export async function rejectPendingSuggestionsReferencingDeletedEntries(
-  tx: Tx,
-  now: Date,
-  deletedEntryIds: readonly string[],
-  excludeSuggestionId?: string,
-): Promise<void> {
-  if (!deletedEntryIds.length) return
-  const idArray = sql`array[${sql.join(
-    deletedEntryIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]`
-  const conditions = [
-    eq(dreamSuggestions.status, 'pending'),
-    sql`${dreamSuggestions.entryIds} && ${idArray}`,
-  ]
-  if (excludeSuggestionId) {
-    conditions.push(ne(dreamSuggestions.id, excludeSuggestionId))
-  }
-  await tx
-    .update(dreamSuggestions)
-    .set({ status: 'rejected', decidedAt: now })
-    .where(and(...conditions))
-}
-
 export function batchApplySortRank(kind: DreamSuggestionKind | undefined): number {
   if (kind === 'adjust_boot_mode') return 0
   if (kind === 'tidy' || kind === 'update') return 1

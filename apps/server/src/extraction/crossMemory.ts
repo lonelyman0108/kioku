@@ -52,7 +52,7 @@ import {
   toPromptItem,
   type DreamExecutionResult,
 } from './dream'
-import { advanceDreamCheckedVersions } from './dreamBatch'
+import { commitDreamBatchProposalsAndWatermarks, filterHabitCrossProposals } from './dreamBatch'
 import {
   buildBootAuditMessages,
   buildClusterAuditMessages,
@@ -2073,32 +2073,17 @@ export async function runCrossMemoryFunnel(
         failedTasks++
         for (const r of taskRows) appendFailure(r, 'cross_memory', evaluated.reason)
       } else {
-        for (const prop of evaluated.proposals) {
-          let normalizedProp = prop
-          if (task.kind === 'habit') {
-            if (prop.kind === 'distill_episode') {
-              const chosenEps = prop.entryIds
-                .map((id) => byId.get(id))
-                .filter((r): r is EntryRow => r !== undefined && r.kind === 'episode')
-              if (
-                chosenEps.length < 2 ||
-                countDistinctHabitSessions(chosenEps) < HABIT_MIN_DISTINCT_SESSIONS
-              ) {
-                continue
-              }
-            } else if (prop.kind === 'update') {
-              const target = prop.entryIds[0] ? byId.get(prop.entryIds[0]) : undefined
-              if (!target || !canFlowRealmInto(target.realms, task.realms)) continue
-            }
-            normalizedProp = { ...prop, actionDiscriminator: task.clusterDiscriminator }
-          }
-          const id = await insertDreamProposal(db, normalizedProp, byId, {
-            forceRegenerate: appliedOnly,
-          })
-          if (id) {
-            insertedIds.push(id)
-            suggested++
-          }
+        const batchProposals =
+          task.kind === 'habit'
+            ? filterHabitCrossProposals(
+                evaluated.proposals,
+                byId,
+                task.realms,
+                task.clusterDiscriminator,
+                HABIT_MIN_DISTINCT_SESSIONS,
+              )
+            : evaluated.proposals
+        for (const normalizedProp of batchProposals) {
           if (
             normalizedProp.kind === 'link_entries' &&
             normalizedProp.entryIds.length === 1 &&
@@ -2110,7 +2095,15 @@ export async function runCrossMemoryFunnel(
             )
           }
         }
-        if (task.kind === 'episode') await advanceDreamCheckedVersions(db, [task.episode])
+        const { insertedIds: batchInserted } = await commitDreamBatchProposalsAndWatermarks(db, {
+          watermarkRows: task.kind === 'episode' ? [task.episode] : [],
+          proposals: batchProposals,
+          rowById: byId,
+          forceRegenerate: appliedOnly,
+          blockAllWatermarkEpisodesOnDrop: task.kind === 'episode',
+        })
+        insertedIds.push(...batchInserted)
+        suggested += batchInserted.length
         succeededTasks++
       }
     } catch (err) {

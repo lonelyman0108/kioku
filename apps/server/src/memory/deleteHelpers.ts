@@ -1,5 +1,11 @@
-import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
-import { and, asc, eq, ne } from 'drizzle-orm'
+import {
+  DEFAULT_LOCALE,
+  ENTRY_CONTENT_MAX,
+  redirectWikiLinksInContent,
+  type EntryDiffMeta,
+  type Locale,
+} from '@kioku/contracts'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 
 import {
   actorLabel,
@@ -8,12 +14,17 @@ import {
   type AccessScope,
 } from '../access/scope'
 import type { Db, Tx } from '../db/client'
-import { entries, entryEmbeddings, entryEvents, entryLinks } from '../db/schema'
+import { dreamSuggestions, entries, entryEmbeddings, entryEvents, entryLinks } from '../db/schema'
+import { t } from '../i18n'
+import { carryForwardTidyCheckedVersions, type TidyCheckedVersionTransition } from '../models/store'
 import { toSnapshot } from './entryViews'
 import { localizedMemoryError } from './errors'
-import { rejectPendingSuggestionsReferencingDeletedEntries } from './suggestionHelpers'
+import { carryForwardDreamCheckedVersion } from './hygieneSweep'
+import { syncEntryLinks } from './links'
+import { invalidateCollateralPendingSuggestionsInTx, LockSetDriftError } from './suggestionLocking'
 
 type EntryRow = typeof entries.$inferSelect
+type SuggestionRow = typeof dreamSuggestions.$inferSelect
 
 export interface AffectedBacklink {
   shortId: string
@@ -68,6 +79,8 @@ export async function removeEntryInTx(
     permanent?: boolean | undefined
     changeSummary: string | null
     locale?: Locale | undefined
+    overlappingPending?: readonly SuggestionRow[] | undefined
+    lockedEntriesById?: ReadonlyMap<string, EntryRow> | undefined
   },
 ): Promise<RemoveEntryResult> {
   const locale = options.locale ?? DEFAULT_LOCALE
@@ -97,7 +110,14 @@ export async function removeEntryInTx(
         'version_conflict',
       )
     }
-    await rejectPendingSuggestionsReferencingDeletedEntries(tx, now, [existing.id])
+    if (options.overlappingPending?.length && options.lockedEntriesById) {
+      await invalidateCollateralPendingSuggestionsInTx(tx, now, {
+        invalidatedEntryIds: [existing.id],
+        overlappingPending: options.overlappingPending,
+        lockedEntriesById: options.lockedEntriesById,
+        deleteAllOverlapping: false,
+      })
+    }
     return { affectedBacklinks: [] }
   }
 
@@ -137,4 +157,103 @@ export async function removeEntryInTx(
     deleted.shortId,
   )
   return { affectedBacklinks }
+}
+
+// 事务内反链自动重定向：复用已按 entries.id ASC 预锁的反链源行，发现新入链则回滚重试，严守全局锁序
+export async function redirectMergeBacklinksInTx(
+  tx: Tx,
+  now: Date,
+  params: {
+    keepShortId: string
+    deletedShortIds: readonly string[]
+    mergedEntryIds: readonly string[]
+    prelockedIds: ReadonlySet<string>
+    lockedEntriesById: ReadonlyMap<string, EntryRow>
+    locale: Locale
+  },
+): Promise<{ embedIds: string[]; redirectedCount: number }> {
+  if (!params.deletedShortIds.length) return { embedIds: [], redirectedCount: 0 }
+
+  const redirectMap = new Map(params.deletedShortIds.map((sid) => [sid, params.keepShortId]))
+  const mergedIdSet = new Set(params.mergedEntryIds)
+  const incomingLinks = await tx
+    .select({ sourceEntryId: entryLinks.sourceEntryId })
+    .from(entryLinks)
+    .where(inArray(entryLinks.targetShortId, [...params.deletedShortIds]))
+  const refIds = [
+    ...new Set(incomingLinks.map((l) => l.sourceEntryId).filter((id) => !mergedIdSet.has(id))),
+  ].sort()
+  for (const refId of refIds) {
+    if (!params.prelockedIds.has(refId)) {
+      throw new LockSetDriftError()
+    }
+  }
+
+  const refRows = refIds
+    .map((id) => params.lockedEntriesById.get(id))
+    .filter(
+      (row): row is EntryRow => row !== undefined && row.deletedAt === null && row.kind === 'entry',
+    )
+  if (!refRows.length) return { embedIds: [], redirectedCount: 0 }
+
+  const embedIds: string[] = []
+  let redirectedCount = 0
+  const refTidyTransitions: TidyCheckedVersionTransition[] = []
+
+  for (const refRow of refRows) {
+    const rewritten = redirectWikiLinksInContent(refRow.content, redirectMap)
+    if (
+      rewritten.replacedCount === 0 ||
+      rewritten.content === refRow.content ||
+      rewritten.content.length > ENTRY_CONTENT_MAX
+    ) {
+      continue
+    }
+    const srcSep = params.locale === 'en' ? ', ' : '、'
+    const redirectNote = t(params.locale, 'memory.mergeRedirectSummary', {
+      sources: rewritten.redirectedTargets.map((s) => `[[${s}]]`).join(srcSep),
+      target: params.keepShortId,
+    })
+    const refDiff: EntryDiffMeta = {
+      changedFields: ['content'],
+      contentCharsBefore: refRow.content.length,
+      contentCharsAfter: rewritten.content.length,
+    }
+    const nextRefVersion = refRow.version + 1
+    const nextRefDreamCheckedVersion = carryForwardDreamCheckedVersion(refRow, nextRefVersion, true)
+    const [updatedRef] = await tx
+      .update(entries)
+      .set({
+        content: rewritten.content,
+        lastChangeSummary: redirectNote,
+        version: nextRefVersion,
+        dreamCheckedVersion: nextRefDreamCheckedVersion,
+        updatedAt: now,
+      })
+      .where(and(eq(entries.id, refRow.id), eq(entries.version, refRow.version)))
+      .returning()
+    if (!updatedRef) continue
+    await syncEntryLinks(tx, updatedRef.id, updatedRef.shortId, updatedRef.content)
+    await tx.insert(entryEvents).values({
+      entryId: updatedRef.id,
+      eventType: 'update',
+      actor: 'dream',
+      changeSummary: redirectNote,
+      diffMeta: refDiff,
+      snapshot: toSnapshot(updatedRef),
+      createdAt: now,
+    })
+    refTidyTransitions.push({
+      id: updatedRef.id,
+      fromVersion: refRow.version,
+      toVersion: updatedRef.version,
+    })
+    embedIds.push(updatedRef.id)
+    redirectedCount++
+  }
+
+  if (refTidyTransitions.length) {
+    await carryForwardTidyCheckedVersions(tx, refTidyTransitions)
+  }
+  return { embedIds, redirectedCount }
 }

@@ -39,9 +39,9 @@ import {
 import { clipChars } from '../recall/recall'
 import { runCrossMemoryFunnel } from './crossMemory'
 import {
-  advanceDreamCheckedVersions,
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
+  commitDreamBatchProposalsAndWatermarks,
   executeStandardBatchWithSplit,
   fetchNextStandardBatch,
   hasRemainingStandardCandidates,
@@ -964,16 +964,16 @@ export async function runDream(
               failedCount += subBatch.length
               totalConsidered += subBatch.length
             } else {
-              for (const prop of evaluated.proposals) {
-                const insertedId = await insertDreamProposal(db, prop, rowById, { forceRegenerate })
-                if (insertedId) totalSuggested++
-              }
-
-              await advanceDreamCheckedVersions(db, subBatch)
+              const { insertedIds } = await commitDreamBatchProposalsAndWatermarks(db, {
+                watermarkRows: subBatch,
+                proposals: evaluated.proposals,
+                rowById,
+                forceRegenerate,
+              })
+              totalSuggested += insertedIds.length
               for (const row of subBatch) {
-                if (Object.prototype.hasOwnProperty.call(failedCooldown, row.id)) {
+                if (Object.prototype.hasOwnProperty.call(failedCooldown, row.id))
                   cooldownClearedIds.add(row.id)
-                }
               }
               succeededBatches++
               totalSucceeded += subBatch.length

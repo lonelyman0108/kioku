@@ -12,15 +12,22 @@ import {
   type EpisodeSignals,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 
 import { momentSql, stillValidSql, textArraySql } from '../access/scope'
 import { scrubAutoCaptureText } from '../credential/secretScrubber'
 import { withTx, type Db, type Tx } from '../db/client'
-import { dreamSuggestions, entries, entryEmbeddings, entryEvents, turnBuffer } from '../db/schema'
+import { entries, entryEmbeddings, entryEvents, turnBuffer } from '../db/schema'
 import { t } from '../i18n'
 import { toSnapshot } from '../memory/entryViews'
 import { insertWithAllocatedShortId } from '../memory/shortId'
+import {
+  invalidateCollateralPendingSuggestionsInTx,
+  lockEntriesAsc,
+  lockSuggestionsAndVerifyPreLock,
+  preReadOverlappingPendingEntryIds,
+  withRetryOnLockSetDrift,
+} from '../memory/suggestionLocking'
 import { sameRealms } from './dreamPrompt'
 import { cleanEpisodeSignalList, isRedactedOnlyText, scrubEpisodeSignalList } from './prompt'
 
@@ -502,21 +509,18 @@ export type RollingUpdateCommitResult =
   | { status: 'anchor_gone' }
   | { status: 'version_drifted'; expectedVersion: number; actualVersion: number }
 
-// 按全局无环锁序提交同 Session 滚动重写：咨询锁 -> entries.id FOR UPDATE -> dream_suggestions.id ASC FOR UPDATE -> DELETE 失效建议 -> 更新摘要与清理 turn_buffer
+// 按全局无环锁序提交同 Session 滚动重写：咨询锁 -> 无锁预读 -> entries.id ASC 锁齐 -> dream_suggestions.id ASC 锁并复验 -> 删失效建议并回退存活摘要水位
 export async function commitRollingEpisodeUpdate(
   db: Db,
   input: CommitRollingUpdateInput,
 ): Promise<RollingUpdateCommitResult> {
   const locale = input.locale ?? DEFAULT_LOCALE
-  return withTx(db, async (tx, now) => {
+  return withRetryOnLockSetDrift(db, async (tx, now) => {
     await lockEpisodeSession(tx, input.deviceKey, input.projectSlug, input.sessionId)
 
-    const [locked] = await tx
-      .select()
-      .from(entries)
-      .where(eq(entries.id, input.anchorId))
-      .for('update')
-      .limit(1)
+    const collateralEntryIds = await preReadOverlappingPendingEntryIds(tx, [input.anchorId])
+    const { prelockedIds, byId } = await lockEntriesAsc(tx, [input.anchorId, ...collateralEntryIds])
+    const locked = byId.get(input.anchorId)
 
     if (
       !locked ||
@@ -536,25 +540,17 @@ export async function commitRollingEpisodeUpdate(
       }
     }
 
-    const staleSuggestions = await tx
-      .select({ id: dreamSuggestions.id })
-      .from(dreamSuggestions)
-      .where(
-        and(
-          eq(dreamSuggestions.status, 'pending'),
-          sql`${locked.id}::uuid = any(${dreamSuggestions.entryIds})`,
-        ),
-      )
-      .orderBy(asc(dreamSuggestions.id))
-      .for('update')
-
-    if (staleSuggestions.length > 0) {
-      await tx.delete(dreamSuggestions).where(
-        inArray(
-          dreamSuggestions.id,
-          staleSuggestions.map((s) => s.id),
-        ),
-      )
+    const { overlappingPending } = await lockSuggestionsAndVerifyPreLock(tx, {
+      invalidatedEntryIds: [locked.id],
+      prelockedEntryIds: prelockedIds,
+    })
+    if (overlappingPending.length > 0) {
+      await invalidateCollateralPendingSuggestionsInTx(tx, now, {
+        invalidatedEntryIds: [locked.id],
+        overlappingPending,
+        lockedEntriesById: byId,
+        deleteAllOverlapping: true,
+      })
     }
 
     const existingSignals = parseEpisodeSignals(locked.disclosure)

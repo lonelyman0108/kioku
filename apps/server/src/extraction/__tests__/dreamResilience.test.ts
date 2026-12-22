@@ -497,8 +497,11 @@ describe('整理容错落库与单条查重部分失败告警', () => {
                       {
                         id: detEntry.id,
                         shortId: detEntry.shortId,
+                        kind: detEntry.kind,
                         version: detEntry.version,
+                        dreamCheckedVersion: detEntry.dreamCheckedVersion,
                         deletedAt: null,
+                        validTo: null,
                       },
                     ],
                   }),
@@ -508,6 +511,9 @@ describe('整理容错落库与单条查重部分失败告警', () => {
             return {
               where: () => ({
                 limit: async () => [],
+                orderBy: () => ({
+                  for: async () => [],
+                }),
               }),
             }
           },
@@ -622,6 +628,7 @@ describe('整理容错落库与单条查重部分失败告警', () => {
                 where: () => ({
                   orderBy: () => ({
                     limit: async () => [],
+                    for: async () => batchRows,
                   }),
                 }),
               }

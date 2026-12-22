@@ -15,7 +15,6 @@ import {
   mergeFallbackTopics,
   normalizeShortId,
   normalizeSlugList,
-  redirectWikiLinksInContent,
   resolveBootMode,
   REVISABLE_DREAM_KINDS,
   type ApplySuggestionRequest,
@@ -80,7 +79,7 @@ import {
 import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db, type Tx } from '../db/client'
 import { encodeTimeCursor, escapeLike, UUID } from '../db/paging'
-import { dreamSuggestions, entries, entryEmbeddings, entryEvents, entryLinks } from '../db/schema'
+import { dreamSuggestions, entries, entryEmbeddings, entryEvents } from '../db/schema'
 import { planCapture as planQuickCapture, type PlanCaptureOptions } from '../extraction/capture'
 import { runSingleCrossCheck } from '../extraction/crossMemory'
 import { suggestionFingerprint } from '../extraction/dream'
@@ -92,14 +91,14 @@ import {
 } from '../extraction/singleTidy'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
-import {
-  carryForwardTidyCheckedVersions,
-  markTidyCheckedVersion,
-  type TidyCheckedVersionTransition,
-} from '../models/store'
+import { carryForwardTidyCheckedVersions, markTidyCheckedVersion } from '../models/store'
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
-import { removeEntryInTx, type RemoveEntryResult } from './deleteHelpers'
+import {
+  redirectMergeBacklinksInTx,
+  removeEntryInTx,
+  type RemoveEntryResult,
+} from './deleteHelpers'
 import { markEpisodeDreamCheckedInDb, toEntryView, toListItem, toSnapshot } from './entryViews'
 import { localizedMemoryError, MemoryError } from './errors'
 import { loadConsoleCountsAndFacets } from './facets'
@@ -130,9 +129,16 @@ import {
   parseMaintenanceContentEvent,
   pinnedGroupFilterSql,
   rebaseContentWithMaintenanceOps,
-  rejectPendingSuggestionsReferencingDeletedEntries,
   type MaintenanceContentOp,
 } from './suggestionHelpers'
+import {
+  invalidateCollateralPendingSuggestionsInTx,
+  lockApplySuggestionInTx,
+  lockEntriesAsc,
+  lockSuggestionsAndVerifyPreLock,
+  preReadOverlappingPendingEntryIds,
+  withRetryOnLockSetDrift,
+} from './suggestionLocking'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -773,13 +779,39 @@ export class EntryService {
     if (options.permanent && scope.kind !== 'console') {
       throw localizedMemoryError(403, locale, 'memory.permanentDeleteConsoleOnly')
     }
+    if (options.permanent) {
+      return withRetryOnLockSetDrift(
+        this.db,
+        async (tx, now) => {
+          const located = await this.findByIdOrTitle(tx, scope, idOrShortId, {
+            includeDeleted: true,
+          })
+          if (!located) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
+          const collateralIds = await preReadOverlappingPendingEntryIds(tx, [located.id])
+          const { prelockedIds, byId } = await lockEntriesAsc(tx, [located.id, ...collateralIds])
+          const { overlappingPending } = await lockSuggestionsAndVerifyPreLock(tx, {
+            invalidatedEntryIds: [located.id],
+            prelockedEntryIds: prelockedIds,
+          })
+          return removeEntryInTx(tx, now, scope, byId.get(located.id) ?? null, {
+            expectedVersion: options.expectedVersion,
+            permanent: true,
+            changeSummary: cleanOptionalText(options.changeSummary),
+            locale,
+            overlappingPending,
+            lockedEntriesById: byId,
+          })
+        },
+        { locale },
+      )
+    }
     return withTx(this.db, async (tx, now) => {
       const existing = await this.findByIdOrTitle(tx, scope, idOrShortId, {
-        includeDeleted: Boolean(options.permanent),
+        includeDeleted: false,
       })
       return removeEntryInTx(tx, now, scope, existing, {
         expectedVersion: options.expectedVersion,
-        permanent: options.permanent,
+        permanent: false,
         changeSummary: cleanOptionalText(options.changeSummary),
         locale,
       })
@@ -1365,8 +1397,10 @@ export class EntryService {
     overrides: ApplySuggestionRequest = {},
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<ApplySuggestionResponse> {
-    const result = await withTx(this.db, (tx, now) =>
-      this.applySuggestionInTx(tx, now, suggestionId, overrides, { locale }),
+    const result = await withRetryOnLockSetDrift(
+      this.db,
+      (tx, now) => this.applySuggestionInTx(tx, now, suggestionId, overrides, { locale }),
+      { locale },
     )
 
     for (const id of new Set(result.embedIds)) {
@@ -1564,32 +1598,15 @@ export class EntryService {
     } = {},
   ): Promise<{ response: ApplySuggestionResponse; embedIds: string[] }> {
     const locale = options.locale ?? DEFAULT_LOCALE
-    // 统一锁顺序：先无锁轻读涉及记忆 ID，按 entries.id 升序加行锁后再锁并复核 dream_suggestions，消除 AB-BA 死锁
-    const [peek] = await tx
-      .select({ id: dreamSuggestions.id, entryIds: dreamSuggestions.entryIds })
-      .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.id, suggestionId))
-      .limit(1)
-    if (!peek) throw localizedMemoryError(404, locale, 'memory.suggestionNotFound')
-
-    const toLockEntryIds = [...new Set(peek.entryIds)]
-      .filter((id) => !options.prelockedEntryIds?.has(id))
-      .sort()
-    if (toLockEntryIds.length) {
-      await tx
-        .select({ id: entries.id })
-        .from(entries)
-        .where(inArray(entries.id, toLockEntryIds))
-        .orderBy(asc(entries.id))
-        .for('update')
-    }
-
-    const [suggestion] = await tx
-      .select()
-      .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.id, suggestionId))
-      .for('update')
-    if (!suggestion) throw localizedMemoryError(404, locale, 'memory.suggestionNotFound')
+    const { suggestion, overlappingPending, prelockedIds, byId } = await lockApplySuggestionInTx(
+      tx,
+      suggestionId,
+      {
+        prelockedEntryIds: options.prelockedEntryIds,
+        batchSafeOnly: options.batchSafeOnly,
+        locale,
+      },
+    )
     if (suggestion.status !== 'pending') {
       throw localizedMemoryError(
         409,
@@ -1600,13 +1617,10 @@ export class EntryService {
       )
     }
 
-    const targetRows = await tx
-      .select()
-      .from(entries)
-      .where(inArray(entries.id, suggestion.entryIds))
-      .orderBy(asc(entries.id))
-      .for('update')
-    const byId = new Map(targetRows.map((r) => [r.id, r]))
+    const targetRows = [...new Set(suggestion.entryIds)]
+      .sort()
+      .map((id) => byId.get(id))
+      .filter((r): r is EntryRow => r !== undefined)
 
     let versionDrifted = false
     for (let i = 0; i < suggestion.entryIds.length; i++) {
@@ -1773,12 +1787,12 @@ export class EntryService {
         })
       }
 
-      await rejectPendingSuggestionsReferencingDeletedEntries(
-        tx,
-        now,
-        targetRows.map((r) => r.id),
-        suggestion.id,
-      )
+      await invalidateCollateralPendingSuggestionsInTx(tx, now, {
+        invalidatedEntryIds: targetRows.map((r) => r.id),
+        overlappingPending,
+        lockedEntriesById: byId,
+        deleteAllOverlapping: false,
+      })
 
       resulting = {
         id: created.id,
@@ -1978,97 +1992,24 @@ export class EntryService {
         })
       }
 
-      await rejectPendingSuggestionsReferencingDeletedEntries(
-        tx,
-        now,
-        deletedEntryIds,
-        suggestion.id,
-      )
+      await invalidateCollateralPendingSuggestionsInTx(tx, now, {
+        invalidatedEntryIds: deletedEntryIds,
+        overlappingPending,
+        lockedEntriesById: byId,
+        deleteAllOverlapping: false,
+      })
 
-      // 事务内反链自动重定向：将全库活跃词条指向被删重复项的 [[old]] 确定性改写为 [[keep]]
       if (deletedShortIds.length) {
-        const redirectMap = new Map(deletedShortIds.map((sid) => [sid, keep.shortId]))
-        const mergedIdSet = new Set(targetRows.map((r) => r.id))
-        const incomingLinks = await tx
-          .select({ sourceEntryId: entryLinks.sourceEntryId })
-          .from(entryLinks)
-          .where(inArray(entryLinks.targetShortId, deletedShortIds))
-        const refIds = [
-          ...new Set(
-            incomingLinks.map((l) => l.sourceEntryId).filter((id) => !mergedIdSet.has(id)),
-          ),
-        ]
-        if (refIds.length) {
-          const refRows = await tx
-            .select()
-            .from(entries)
-            .where(
-              and(
-                inArray(entries.id, refIds),
-                isNull(entries.deletedAt),
-                eq(entries.kind, 'entry'),
-              ),
-            )
-          const refTidyTransitions: TidyCheckedVersionTransition[] = []
-          for (const refRow of refRows) {
-            const rewritten = redirectWikiLinksInContent(refRow.content, redirectMap)
-            if (
-              rewritten.replacedCount === 0 ||
-              rewritten.content === refRow.content ||
-              rewritten.content.length > ENTRY_CONTENT_MAX
-            ) {
-              continue
-            }
-            const srcSep = locale === 'en' ? ', ' : '、'
-            const redirectNote = t(locale, 'memory.mergeRedirectSummary', {
-              sources: rewritten.redirectedTargets.map((s) => `[[${s}]]`).join(srcSep),
-              target: keep.shortId,
-            })
-            const refDiff: EntryDiffMeta = {
-              changedFields: ['content'],
-              contentCharsBefore: refRow.content.length,
-              contentCharsAfter: rewritten.content.length,
-            }
-            const nextRefVersion = refRow.version + 1
-            const nextRefDreamCheckedVersion = carryForwardDreamCheckedVersion(
-              refRow,
-              nextRefVersion,
-              true,
-            )
-            const [updatedRef] = await tx
-              .update(entries)
-              .set({
-                content: rewritten.content,
-                lastChangeSummary: redirectNote,
-                version: nextRefVersion,
-                dreamCheckedVersion: nextRefDreamCheckedVersion,
-                updatedAt: now,
-              })
-              .where(and(eq(entries.id, refRow.id), eq(entries.version, refRow.version)))
-              .returning()
-            if (!updatedRef) continue
-            await syncEntryLinks(tx, updatedRef.id, updatedRef.shortId, updatedRef.content)
-            await tx.insert(entryEvents).values({
-              entryId: updatedRef.id,
-              eventType: 'update',
-              actor: 'dream',
-              changeSummary: redirectNote,
-              diffMeta: refDiff,
-              snapshot: toSnapshot(updatedRef),
-              createdAt: now,
-            })
-            refTidyTransitions.push({
-              id: updatedRef.id,
-              fromVersion: refRow.version,
-              toVersion: updatedRef.version,
-            })
-            embedIds.push(updatedRef.id)
-            redirectedBacklinkCount++
-          }
-          if (refTidyTransitions.length) {
-            await carryForwardTidyCheckedVersions(tx, refTidyTransitions)
-          }
-        }
+        const redirected = await redirectMergeBacklinksInTx(tx, now, {
+          keepShortId: keep.shortId,
+          deletedShortIds,
+          mergedEntryIds: targetRows.map((r) => r.id),
+          prelockedIds,
+          lockedEntriesById: byId,
+          locale,
+        })
+        embedIds.push(...redirected.embedIds)
+        redirectedBacklinkCount = redirected.redirectedCount
       }
 
       resulting = {
@@ -2114,7 +2055,12 @@ export class EntryService {
         snapshot: toSnapshot(removed!),
         createdAt: now,
       })
-      await rejectPendingSuggestionsReferencingDeletedEntries(tx, now, [target.id], suggestion.id)
+      await invalidateCollateralPendingSuggestionsInTx(tx, now, {
+        invalidatedEntryIds: [target.id],
+        overlappingPending,
+        lockedEntriesById: byId,
+        deleteAllOverlapping: false,
+      })
       resulting = null
       outcome = 'applied'
     } else if (suggestion.kind === 'link_entries') {

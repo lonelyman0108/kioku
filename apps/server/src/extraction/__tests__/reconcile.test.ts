@@ -197,8 +197,11 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
                     options.allEntries.map((e) => ({
                       id: e.id,
                       shortId: e.shortId,
+                      kind: e.kind,
                       version: e.version,
+                      dreamCheckedVersion: e.dreamCheckedVersion,
                       deletedAt: e.deletedAt,
+                      validTo: e.validTo,
                     })),
                   ),
               }),
@@ -246,14 +249,23 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
           })
         }
         if (projection && 'fingerprint' in projection && 'entryVersions' in projection) {
+          const empty = Promise.resolve([])
           return {
-            where: () => Promise.resolve([]),
+            where: () =>
+              Object.assign(empty, {
+                orderBy: () => ({
+                  for: () => Promise.resolve([]),
+                }),
+              }),
           }
         }
         if (projection && 'id' in projection && !('kind' in projection)) {
           return {
             where: () => ({
               limit: () => Promise.resolve([]),
+              orderBy: () => ({
+                for: () => Promise.resolve([]),
+              }),
             }),
           }
         }
@@ -263,6 +275,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
               limit: () => Promise.resolve([]),
             }),
             orderBy: () => ({
+              for: () => Promise.resolve([]),
               limit: () => Promise.resolve(storedPending),
             }),
           }),
