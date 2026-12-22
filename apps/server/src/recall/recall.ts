@@ -20,9 +20,28 @@ import { isTrivialRecallPrompt } from '../lifecycle/lifecycle'
 import { expandOneHopNeighbors } from '../memory/links'
 import { embedTexts, type ModelCallContext } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
+import {
+  buildRecallStageDiagnostics,
+  type CandidateScoreBreakdown,
+  type RecallStageDiagnostics,
+} from './diagnostics'
 import { extractExactSnippet } from './exactSearch'
+import {
+  anyTermTsQuery,
+  backfillVecOnlyFulltext,
+  BM25_PARAMS,
+  parseFulltextCorpusStats,
+  type FulltextCorpusStats,
+  type VecOnlyBackfillTarget,
+} from './fulltextBackfill'
 import { clipChars, inlineText, titleSuffix } from './text'
 
+export type {
+  RecallCandidateOutcome,
+  RecallStageCandidateDiagnostic,
+  RecallStageDiagnostics,
+} from './diagnostics'
+export { formatRecallDiagnosticsReport } from './diagnostics'
 export { clipChars, inlineText, oneLine, titleSuffix } from './text'
 
 export const MAX_QUERY_CHARS = 2000
@@ -36,7 +55,7 @@ const PER_PATH_LIMIT = 32
 const LINK_SEED_LIMIT = 3
 const LINK_DECAY = 0.55
 const HNSW_EF_SEARCH = 200
-const BM25 = { k1: 1.2, b: 0.75, minDocs: 20 }
+const BM25 = BM25_PARAMS
 const WEIGHT_SEMANTIC = 0.65
 const WEIGHT_FULLTEXT = 0.35
 const PINNED_MICRO_BOOST = 0.04
@@ -65,6 +84,7 @@ export interface RecallOptions {
   callContext?: ModelCallContext | undefined
   locale?: Locale | undefined
   onObserve?: ((obs: RecallObserve) => void) | undefined
+  onDiagnose?: ((diagnostics: RecallStageDiagnostics) => void) | undefined
 }
 
 export interface QueryVector {
@@ -82,7 +102,7 @@ export function searchTerms(lexemes: readonly string[]): string[] {
 }
 
 export function anyTermQuery(terms: readonly string[]): string {
-  return terms.map((t) => `'${t.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' | ')
+  return anyTermTsQuery(terms)
 }
 
 export async function embedQuery(
@@ -188,6 +208,7 @@ interface EntryHitRow {
 
 interface HitAccumulator {
   row: EntryHitRow
+  version: number | null
   semantic: number
   fulltext: number
   via: Set<RecallVia>
@@ -349,13 +370,18 @@ async function runFulltextWithDbClock(
   db: Db,
   scope: AccessScope,
   query: string,
-): Promise<{ now: Date; terms: string[]; hits: FulltextHit[] }> {
+): Promise<{
+  now: Date
+  terms: string[]
+  hits: FulltextHit[]
+  stats: FulltextCorpusStats | null
+}> {
   const [lexemes] = await db.execute<{ terms: string[]; micros: string }>(
     sql`select tsvector_to_array(to_tsvector('kioku_zh', ${query})) as terms, ${STATEMENT_MICROS}::text as micros`,
   )
   const now = new Date(Number(BigInt(lexemes!.micros) / 1000n))
   const terms = searchTerms(lexemes?.terms ?? [])
-  if (!terms.length) return { now, terms: [], hits: [] }
+  if (!terms.length) return { now, terms: [], hits: [], stats: null }
 
   const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!
   const k1 = sql`${BM25.k1}::float8`
@@ -378,6 +404,9 @@ async function runFulltextWithDbClock(
     char_count: number | string
     score: string
     scale: string
+    avgdl: string
+    matched_count: number | string
+    idf_map: Record<string, unknown> | string | null
   }>(sql`
     with cand as (
       select ${entries.id} as entry_id, ${entries.shortId} as short_id,
@@ -414,17 +443,31 @@ async function runFulltextWithDbClock(
       select lexeme,
         ln(1 + (greatest((select count(*) from ${entries} where ${readable}), ${BM25.minDocs}::int) - count(*) + 0.5) / (count(*) + 0.5)) as w
       from tf group by lexeme
+    ),
+    stats as (
+      select
+        greatest(nullif((select avg(dl) from cand), 0), 1)::float8 as avgdl,
+        (select max(w) from idf)::float8 as scale,
+        (select count(*)::int from cand) as matched_count,
+        (select jsonb_object_agg(lexeme, w) from idf) as idf_map
     )
     select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
       c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
       c.char_count,
-      sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / greatest(nullif((select avg(dl) from cand), 0), 1)))) as score,
-      (select max(w) from idf) as scale
-    from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme
+      sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / stats.avgdl))) as score,
+      stats.scale,
+      stats.avgdl,
+      stats.matched_count,
+      (select idf_map from stats) as idf_map
+    from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme cross join stats
     group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
-      c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary, c.char_count
+      c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
+      c.char_count, stats.scale, stats.avgdl, stats.matched_count
     order by score desc, c.is_pinned desc, c.short_id asc
     limit ${PER_PATH_LIMIT}`)
+
+  const stats: FulltextCorpusStats | null =
+    ftsRows.length > 0 ? parseFulltextCorpusStats(ftsRows[0]!) : null
 
   const hits: FulltextHit[] = ftsRows.map((r) => {
     const updatedIso =
@@ -454,7 +497,7 @@ async function runFulltextWithDbClock(
     }
   })
 
-  return { now, terms, hits }
+  return { now, terms, hits, stats }
 }
 
 export async function recallEntries(
@@ -495,13 +538,16 @@ export async function recallEntries(
     const upsert = (row: EntryHitRow): HitAccumulator => {
       let acc = hits.get(row.entryId)
       if (!acc) {
-        acc = { row, semantic: 0, fulltext: 0, via: new Set() }
+        acc = { row, version: null, semantic: 0, fulltext: 0, via: new Set() }
         hits.set(row.entryId, acc)
       }
       return acc
     }
 
     let vectorHitCount = 0
+    const diagEnabled = Boolean(options.onDiagnose)
+    const vectorRankById = diagEnabled ? new Map<string, number>() : null
+    const bm25RankById = diagEnabled ? new Map<string, number>() : null
     const vectorLiteral = semantic ? `[${semantic.vector.join(',')}]` : null
     if (semantic && vectorLiteral) {
       await executor.execute(sql.raw(`set local hnsw.ef_search = ${HNSW_EF_SEARCH}`))
@@ -509,6 +555,7 @@ export async function recallEntries(
       const vecRows = await executor
         .select({
           entryId: entries.id,
+          version: entries.version,
           shortId: entries.shortId,
           title: entries.title,
           summary: entries.summary,
@@ -532,7 +579,9 @@ export async function recallEntries(
         .limit(PER_PATH_LIMIT)
 
       vectorHitCount = vecRows.length
-      for (const r of vecRows) {
+      for (let i = 0; i < vecRows.length; i++) {
+        const r = vecRows[i]!
+        vectorRankById?.set(r.entryId, i + 1)
         const acc = upsert({
           entryId: r.entryId,
           shortId: r.shortId,
@@ -550,12 +599,15 @@ export async function recallEntries(
           lastChangeSummary: r.lastChangeSummary,
           charCount: Number(r.charCount ?? 0),
         })
+        acc.version = r.version
         acc.semantic = clampUnitSimilarity(r.similarity)
         acc.via.add('semantic')
       }
     }
 
-    for (const item of bm25.hits) {
+    for (let i = 0; i < bm25.hits.length; i++) {
+      const item = bm25.hits[i]!
+      bm25RankById?.set(item.row.entryId, i + 1)
       const acc = upsert(item.row)
       acc.fulltext = item.fulltext
       acc.via.add('fulltext')
@@ -569,8 +621,9 @@ export async function recallEntries(
       effectiveMinScore,
       Math.max(DEFAULT_MIN_SCORE, Number((effectiveMinScore * LINK_DECAY).toFixed(4))),
     )
-    // 对仅由全文路径命中的候选单次查询补算真实余弦，同时区分尚无向量行的新写入词条
+    // 1) 对仅由全文路径命中的候选补算真实余弦；2) 当 BM25 真实匹配数超过 Top-32 时，对仅由向量路径命中的候选复用完整语料统计量补算精确 BM25F
     const embeddedFtsOnly = new Set<string>()
+    const vecOnlyBackfilledFulltext = new Set<string>()
     if (useAdaptiveHybrid && semantic && vectorLiteral) {
       const ftsOnlyIds = [...hits.values()]
         .filter((h) => !h.via.has('semantic'))
@@ -598,9 +651,33 @@ export async function recallEntries(
           if (acc) acc.semantic = clampUnitSimilarity(r.similarity)
         }
       }
+
+      if (bm25.stats && bm25.stats.matchedCount > PER_PATH_LIMIT) {
+        const vecOnlyTargets: VecOnlyBackfillTarget[] = [...hits.values()].flatMap((h) =>
+          h.via.has('semantic') && !h.via.has('fulltext') && h.version !== null
+            ? [{ entryId: h.row.entryId, version: h.version }]
+            : [],
+        )
+        if (vecOnlyTargets.length) {
+          const backfilled = await backfillVecOnlyFulltext(
+            executor,
+            readable,
+            vecOnlyTargets,
+            bm25.stats,
+          )
+          for (const [entryId, score] of backfilled.entries()) {
+            const acc = hits.get(entryId)
+            if (acc && score > 0) {
+              acc.fulltext = score
+              vecOnlyBackfilledFulltext.add(entryId)
+            }
+          }
+        }
+      }
     }
 
     const scored = new Map<string, RecallCandidate>()
+    const breakdowns = diagEnabled ? new Map<string, CandidateScoreBreakdown>() : null
 
     for (const h of hits.values()) {
       const useHybridForHit =
@@ -610,8 +687,39 @@ export async function recallEntries(
         : h.fulltext
       const pinBoost = h.row.isPinned ? PINNED_MICRO_BOOST : 0
       const scene = computeSceneDelta(h.row, options.focus, locale)
-      const scenePart = sBase >= RELEVANCE_FLOOR ? scene.delta : 0
+      const backfilledFulltext = vecOnlyBackfilledFulltext.has(h.row.entryId)
+      // vecOnly 补算全文分不得替弱语义噪音解锁正向场景加分（防范低分语义 + 弱词面跨过 RELEVANCE_FLOOR 触发强场景静音泄漏）
+      const positiveSceneFloor =
+        useHybridForHit && !h.via.has('fulltext') && backfilledFulltext
+          ? WEIGHT_SEMANTIC * h.semantic
+          : sBase
+      const sceneBoostBlocked = scene.delta > 0 && positiveSceneFloor < RELEVANCE_FLOOR
+      const scenePart =
+        scene.delta > 0
+          ? sceneBoostBlocked
+            ? 0
+            : scene.delta
+          : sBase >= RELEVANCE_FLOOR
+            ? scene.delta
+            : 0
       const score = Number(Math.max(0, sBase + pinBoost + scenePart).toFixed(4))
+
+      if (breakdowns) {
+        breakdowns.set(h.row.entryId, {
+          entryId: h.row.entryId,
+          shortId: h.row.shortId,
+          title: h.row.title,
+          semanticScore: h.semantic,
+          fulltextScore: h.fulltext,
+          baseScore: sBase,
+          pinBoost,
+          sceneDelta: scenePart,
+          sceneBoostBlocked,
+          preLinkScore: score,
+          backfilledCosine: embeddedFtsOnly.has(h.row.entryId),
+          backfilledFulltext,
+        })
+      }
 
       const cues: string[] = [...scene.matchedCues]
       if (h.row.summary) {
@@ -650,12 +758,17 @@ export async function recallEntries(
     )
 
     const qualifiedViaLink = new Set<string>()
+    const linkScoreById = diagEnabled ? new Map<string, number>() : null
+    const linkSeedShortIds = diagEnabled ? ([] as string[]) : null
     // 一跳双向双链扩散：取过阈值的最高 K 条种子扩展邻居
     if (options.includeLinks !== false) {
       const seeds = baseSorted
         .filter((c) => c.score >= effectiveMinScore)
         .slice(0, LINK_SEED_LIMIT)
         .map((c) => ({ entryId: c.entryId, shortId: c.shortId, score: c.score }))
+      if (linkSeedShortIds) {
+        for (const s of seeds) linkSeedShortIds.push(s.shortId)
+      }
 
       if (seeds.length) {
         const neighbors = await expandOneHopNeighbors(
@@ -667,6 +780,9 @@ export async function recallEntries(
         )
         for (const n of neighbors) {
           const linkScore = Number(n.score.toFixed(4))
+          if (linkScoreById) {
+            linkScoreById.set(n.entryId, Math.max(linkScoreById.get(n.entryId) ?? 0, linkScore))
+          }
           if (linkScore >= linkMinScore) {
             qualifiedViaLink.add(n.entryId)
           }
@@ -724,7 +840,43 @@ export async function recallEntries(
       )
       .slice(0, limit)
 
+    const emitDiagnostics = (finalResults: readonly RecallCandidate[]) => {
+      if (
+        !options.onDiagnose ||
+        !bm25RankById ||
+        !vectorRankById ||
+        !breakdowns ||
+        !linkScoreById ||
+        !linkSeedShortIds
+      ) {
+        return
+      }
+      options.onDiagnose(
+        buildRecallStageDiagnostics({
+          query,
+          terms: bm25.terms,
+          useSemantic: options.useSemantic !== false,
+          degraded,
+          useAdaptiveHybrid,
+          effectiveMinScore,
+          linkMinScore,
+          limit,
+          perPathLimit: PER_PATH_LIMIT,
+          bm25TotalMatched: bm25.stats?.matchedCount ?? bm25.hits.length,
+          bm25RankById,
+          vectorRankById,
+          breakdowns,
+          linkScoreById,
+          linkSeedShortIds,
+          scored,
+          qualifiedViaLink,
+          finalResults,
+        }),
+      )
+    }
+
     if (options.includeEpisodes !== true || !bm25.terms.length) {
+      emitDiagnostics(entryResults)
       return entryResults
     }
 
@@ -782,8 +934,11 @@ export async function recallEntries(
       )
       .slice(0, episodeCap)
 
-    if (!cappedEpisodes.length) return entryResults
-    return [...entryResults, ...cappedEpisodes]
+    if (!cappedEpisodes.length) {
+      emitDiagnostics(entryResults)
+      return entryResults
+    }
+    const mixedResults = [...entryResults, ...cappedEpisodes]
       .sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score
         const kindDiff = Number(a.kind === 'episode') - Number(b.kind === 'episode')
@@ -797,6 +952,8 @@ export async function recallEntries(
         return a.shortId.localeCompare(b.shortId)
       })
       .slice(0, limit)
+    emitDiagnostics(mixedResults)
+    return mixedResults
   }
 
   if (semantic) {

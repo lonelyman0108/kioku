@@ -13,7 +13,11 @@ import {
   testMasterKey,
 } from '../../testing/db'
 import { startFakeOpenAi, type FakeOpenAiServer } from '../../testing/fakeOpenAi'
-import { recallEntries } from '../recall'
+import {
+  formatRecallDiagnosticsReport,
+  recallEntries,
+  type RecallStageDiagnostics,
+} from '../recall'
 import rawCorpus from './fixtures/retrievalEvalCorpus.json'
 import {
   CORE_RETRIEVAL_QUERY_CATEGORIES,
@@ -189,6 +193,7 @@ describe.skipIf(!testDatabaseUrl)(
       let degradedCount = 0
       let expectedSemanticHits = 0
       const resultsByQueryId = new Map<string, RankedRetrievalHit[]>()
+      const diagnosticsByQueryId = new Map<string, RecallStageDiagnostics>()
 
       for (const q of queries) {
         const expectedSet = new Set(q.expectedIds)
@@ -199,6 +204,9 @@ describe.skipIf(!testDatabaseUrl)(
           includeLinks: options.includeLinks ?? true,
           onObserve: (obs) => {
             if (obs.degraded) degradedCount += 1
+          },
+          onDiagnose: (diag) => {
+            diagnosticsByQueryId.set(q.id, diag)
           },
         })
         const mapped: RankedRetrievalHit[] = candidates.map((candidate) => ({
@@ -215,7 +223,13 @@ describe.skipIf(!testDatabaseUrl)(
 
       const embedReqDelta =
         ai.requests.filter((r) => r.path.endsWith('/embeddings')).length - embedReqBefore
-      return { resultsByQueryId, degradedCount, expectedSemanticHits, embedReqDelta }
+      return {
+        resultsByQueryId,
+        diagnosticsByQueryId,
+        degradedCount,
+        expectedSemanticHits,
+        embedReqDelta,
+      }
     }
 
     async function runCoreEvaluation(mode: 'fulltext' | 'hybrid') {
@@ -262,11 +276,22 @@ describe.skipIf(!testDatabaseUrl)(
       const report = formatEvalReport(`core-${mode}`, summary)
       if (process.env.KIOKU_EVAL_REPORT === '1') {
         console.log(report)
+        const shortIdByCorpusId = new Map<string, string>()
+        for (const [sid, cid] of corpusIdByShortId.entries()) shortIdByCorpusId.set(cid, sid)
+        for (const miss of summary.missesTop5) {
+          const diag = batch.diagnosticsByQueryId.get(miss.queryId)
+          if (!diag) continue
+          const expectedSids = miss.expectedIds
+            .map((cid) => shortIdByCorpusId.get(cid))
+            .filter((sid): sid is string => Boolean(sid))
+          console.log(formatRecallDiagnosticsReport(diag, expectedSids))
+        }
       }
       return {
         summary,
         report,
         resultsByQueryId: batch.resultsByQueryId,
+        diagnosticsByQueryId: batch.diagnosticsByQueryId,
         degradedCount,
         expectedSemanticHits: batch.expectedSemanticHits,
         embedReqDelta,
@@ -328,6 +353,10 @@ describe.skipIf(!testDatabaseUrl)(
         expect(hybrid.summary.mrr, hybrid.report).toBeGreaterThanOrEqual(floor.mrr)
         expect(hybrid.summary.recall5, hybrid.report).toBeGreaterThanOrEqual(floor.recall5)
         expect(hybrid.offTopicLeaks, '混合模式在中性与强加分焦点下均不应召回无关查询').toEqual([])
+        expect(hybrid.diagnosticsByQueryId.size).toBe(coreQueries.length)
+        const sampleDiag = hybrid.diagnosticsByQueryId.get(coreQueries[0]!.id)
+        expect(sampleDiag?.useAdaptiveHybrid).toBe(true)
+        expect(sampleDiag?.intersectionCount).toBeGreaterThanOrEqual(1)
       },
       EVAL_TIMEOUT_MS,
     )
