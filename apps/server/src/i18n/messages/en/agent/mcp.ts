@@ -4,6 +4,8 @@ export const enAgentMcpMessages = {
   'agent.mcp.getUnsupported': 'GET subscriptions are not supported',
   'agent.mcp.internalError': 'Internal server error; please try again later',
   'agent.mcp.searchEmpty': 'No relevant memories found.',
+  'agent.mcp.search.includeEpisodesHint':
+    'Tip: recent session summaries are excluded by default; pass `include_episodes: true` to include them.',
   'agent.mcp.searchHybridLimitExceeded':
     'limit cannot exceed {max} in hybrid mode (use mode: "exact" for larger pages)',
   'agent.mcp.deleted': 'Moved {id} to trash.',
@@ -168,6 +170,8 @@ export const enAgentMcpMessages = {
     'Project filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching project tags)',
   'agent.mcp.tool.search.runtime':
     'Client filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching client tags)',
+  'agent.mcp.tool.search.includeEpisodes':
+    'Include active unexpired recent session summaries (default false; in hybrid mode uses an isolated full-text channel for reference only, in exact mode includes both formal memories and active summaries)',
 
   'agent.mcp.tool.get.desc':
     'Read memory content, summary, update time, and linked neighbors by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',

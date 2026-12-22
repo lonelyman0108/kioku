@@ -197,6 +197,7 @@ export const RecallRequest = z
     realm: SceneSlug.optional(),
     project: z.union([SceneSlug, LifecycleProject]).optional(),
     runtime: SceneSlug.optional(),
+    includeEpisodes: z.boolean().optional(),
     context: OptionalLifecycleContext,
   })
   .meta({ id: 'RecallRequest' })

@@ -4,6 +4,8 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.getUnsupported': '不支援 GET 訂閱',
   'agent.mcp.internalError': '服務內部錯誤，請稍後重試',
   'agent.mcp.searchEmpty': '未召回到相關記憶。',
+  'agent.mcp.search.includeEpisodesHint':
+    '提示：預設不檢索近期工作階段摘要；如需一併檢索，可傳 `include_episodes: true`。',
   'agent.mcp.searchHybridLimitExceeded':
     'hybrid 模式下 limit 最多為 {max}（如需更多請使用 mode: "exact"）',
   'agent.mcp.deleted': '已將 {id} 移入資源回收筒。',
@@ -157,6 +159,8 @@ export const zhTWAgentMcpMessages = {
     '專案條件（hybrid 作暫時焦點排序；exact 嚴格按專案標籤篩選，不含未標專案的記憶）',
   'agent.mcp.tool.search.runtime':
     '用戶端條件（hybrid 作暫時焦點排序；exact 嚴格按用戶端標籤篩選，不含未標用戶端的記憶）',
+  'agent.mcp.tool.search.includeEpisodes':
+    '是否一併檢索活躍未過期的近期工作階段摘要（預設 false；hybrid 模式走獨立全文通道限額混入僅供參考，exact 模式與正式記憶共用篩選與分頁）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間與雙鏈鄰居；支援先看大綱或按二級小節直取',

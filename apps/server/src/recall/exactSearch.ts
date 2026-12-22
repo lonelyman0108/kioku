@@ -6,14 +6,14 @@ import {
   type Locale,
   type RecallCandidate,
 } from '@kioku/contracts'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 
 import { readableEntrySql, textArraySql, type AccessScope } from '../access/scope'
 import { withTx, type Db } from '../db/client'
 import { escapeLike } from '../db/paging'
 import { entries } from '../db/schema'
 import { localizedMemoryError } from '../memory/errors'
-import { oneLine } from './text'
+import { clipChars, inlineText, oneLine } from './text'
 
 export const DEFAULT_EXACT_SEARCH_LIMIT = 10
 export const EXACT_SNIPPET_MAX_CHARS = 180
@@ -30,6 +30,7 @@ export interface ExactSearchOptions {
   limit?: number | undefined
   offset?: number | undefined
   filters?: ExactSearchFilters | undefined
+  includeEpisodes?: boolean | undefined
   locale?: Locale | undefined
 }
 
@@ -223,9 +224,13 @@ export async function exactSearchEntries(
   )`
 
   return withTx(db, async (tx, now) => {
+    const kindFilter =
+      options.includeEpisodes === true
+        ? inArray(entries.kind, ['entry', 'episode'])
+        : eq(entries.kind, 'entry')
     const whereClause = and(
       readableEntrySql(scope, { now }),
-      eq(entries.kind, 'entry'),
+      kindFilter,
       ...sceneFilters,
       matchExpr,
     )!
@@ -276,23 +281,8 @@ export async function exactSearchEntries(
       total = Number(countRow?.total ?? 0)
     }
 
-    const candidates: RecallCandidate[] = rows.map((row) => ({
-      entryId: row.entryId,
-      shortId: row.shortId,
-      title: row.title,
-      kind: row.kind,
-      isPinned: row.isPinned,
-      bootMode: row.bootMode,
-      envs: row.envs,
-      realms: row.realms,
-      projects: row.projects,
-      runtimes: row.runtimes,
-      summary: row.summary,
-      disclosure: row.disclosure,
-      updatedAt: row.updatedAt.toISOString(),
-      lastChangeSummary: row.lastChangeSummary,
-      charCount: Number(row.charCount ?? 0),
-      snippet: extractExactSnippet(
+    const candidates: RecallCandidate[] = rows.map((row) => {
+      const matchedSnippet = extractExactSnippet(
         {
           content: row.content,
           summary: row.summary,
@@ -300,11 +290,34 @@ export async function exactSearchEntries(
           title: row.title,
         },
         query,
-      ),
-      score: 1,
-      via: ['exact'],
-      cues: [],
-    }))
+      )
+      const snippet =
+        matchedSnippet ??
+        (row.kind === 'episode' && row.content.trim()
+          ? clipChars(inlineText(row.content), EXACT_SNIPPET_MAX_CHARS)
+          : null)
+      return {
+        entryId: row.entryId,
+        shortId: row.shortId,
+        title: row.title,
+        kind: row.kind,
+        isPinned: row.isPinned,
+        bootMode: row.bootMode,
+        envs: row.envs,
+        realms: row.realms,
+        projects: row.projects,
+        runtimes: row.runtimes,
+        summary: row.summary,
+        disclosure: row.disclosure,
+        updatedAt: row.updatedAt.toISOString(),
+        lastChangeSummary: row.lastChangeSummary,
+        charCount: Number(row.charCount ?? 0),
+        snippet,
+        score: 1,
+        via: ['exact'],
+        cues: [],
+      }
+    })
 
     return { total, offset, candidates }
   })

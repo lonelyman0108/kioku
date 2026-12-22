@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
-import { entries } from '../../db/schema'
+import { entries, entryEmbeddings, entryLinks } from '../../db/schema'
 import { embedEntryIds } from '../../embedding/worker'
 import { EntryService } from '../../memory/service'
 import {
@@ -753,5 +753,383 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
         code: 'exact_filter_invalid',
       })
     }
+  })
+
+  it('显式 includeEpisodes / include_episodes 严格隔离正式通道、过期与越权摘要，并支持 hybrid 独立全文通道与 exact 共享分页', async () => {
+    const masterKey = testMasterKey()
+    const entrySvc = new EntryService(database.db, masterKey, null)
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+      baseUrl: `${fakeAi.baseUrl}/v1`,
+      model: 'mock-embed',
+      apiKey: 'test-key',
+      enabled: true,
+    })
+
+    // 1. 准备正式记忆（含一条由摘要指向的隔离目标，验证摘要不当双链种子）
+    const formalDoc = (
+      await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '星云熔断配置规范',
+          summary: '星云网关熔断默认阈值说明。',
+          content: '星云网关熔断默认阈值为 50 次每分钟。',
+          realms: ['work'],
+          projects: ['kioku'],
+        }),
+      )
+    ).entry
+    const linkedOnlyDoc = (
+      await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '极光审计归档清单',
+          summary: '完全无关主题的归档说明。',
+          content: '极光审计归档目录每周归档一次。',
+          realms: ['work'],
+          projects: ['kioku'],
+        }),
+      )
+    ).entry
+    await embedEntryIds(database.db, masterKey, [formalDoc.id])
+
+    const futureDate = new Date(Date.now() + 7 * 86_400_000)
+    const pastDate = new Date(Date.now() - 86_400_000)
+
+    // 2. 插入 4 条摘要：活跃同场域、仅向量相似无全文命中、已过期、跨场域越权 + 1 条软删
+    const [activeEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-ep234a',
+        kind: 'episode',
+        title: '星云排查会话摘要',
+        summary: null,
+        content: `本次排查定位到星云熔断触发异常，详见 [[${linkedOnlyDoc.shortId}]]，原因是重试风暴。`,
+        disclosure: '偏好：与星云无关的缩进习惯',
+        realms: ['work'],
+        envs: ['mac'],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [vecOnlyEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-ep234b',
+        kind: 'episode',
+        title: '纯向量干扰会话',
+        summary: null,
+        content: '讨论了午餐菜单与咖啡豆烘焙程度。',
+        disclosure: '偏好：咖啡偏好',
+        realms: ['work'],
+        envs: [],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [expiredEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-ep234c',
+        kind: 'episode',
+        title: '已过期星云熔断会话',
+        summary: null,
+        content: '过期记录：星云熔断重放问题。',
+        disclosure: null,
+        realms: ['work'],
+        envs: [],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: pastDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [personalEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-ep234d',
+        kind: 'episode',
+        title: '私域星云熔断会话',
+        summary: null,
+        content: '私域记录：星云熔断与家庭网关。',
+        disclosure: null,
+        realms: ['personal'],
+        envs: [],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [deletedEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-ep234e',
+        kind: 'episode',
+        title: '已软删星云熔断会话',
+        summary: null,
+        content: '软删记录：星云熔断测试。',
+        disclosure: null,
+        realms: ['work'],
+        envs: [],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        deletedAt: pastDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+
+    // 给 vecOnlyEp 写入与 formalDoc 相同的 1024 维信号向量，并给 activeEp 建一条指向 linkedOnlyDoc 的双链
+    const [formalEmb] = await database.db
+      .select()
+      .from(entryEmbeddings)
+      .where(eq(entryEmbeddings.entryId, formalDoc.id))
+    expect(formalEmb).toBeTruthy()
+    await database.db.insert(entryEmbeddings).values({
+      entryId: vecOnlyEp!.id,
+      model: formalEmb!.model,
+      contentHash: 'ep-signal-vec-hash',
+      embedding: formalEmb!.embedding,
+    })
+    await database.db.insert(entryLinks).values({
+      sourceEntryId: activeEp!.id,
+      targetShortId: linkedOnlyDoc.shortId,
+      relation: '排查参考',
+    })
+
+    const workScope = {
+      kind: 'key' as const,
+      keyId: 'k-work',
+      name: 'Work Terminal',
+      prefix: 'kk_work',
+      allowedRealms: ['work'],
+      focusRealms: ['work'],
+      envs: ['mac'],
+      runtimeFamily: 'codex' as const,
+      canWrite: false,
+      canResolveCredentials: false,
+      canRevealCredentials: false,
+    }
+    const focus = { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: ['codex'] }
+
+    // 3. 默认 includeEpisodes=false：hybrid 与 exact 均不返回任何 episode
+    const defaultHybrid = await recallEntries(database.db, masterKey, workScope, '星云熔断', {
+      focus,
+      limit: 10,
+    })
+    expect(defaultHybrid.map((c) => c.shortId)).toEqual([formalDoc.shortId])
+    const defaultExact = await exactSearchEntries(database.db, workScope, '星云熔断')
+    expect(defaultExact.total).toBe(1)
+    expect(defaultExact.candidates.map((c) => c.shortId)).toEqual([formalDoc.shortId])
+
+    // 4. 开启 includeEpisodes=true（hybrid）：
+    //    - 正式记忆得分完全不变（语料统计严格隔离）
+    //    - 返回活跃同场域 activeEp（纯全文 via=['fulltext']，正文摘录优先于 disclosure）
+    //    - 不返回纯向量干扰 vecOnlyEp（不进 HNSW）、已过期 expiredEp、私域 personalEp、已软删 deletedEp
+    //    - activeEp 不作双链种子，不拉出 linkedOnlyDoc
+    const epHybrid = await recallEntries(database.db, masterKey, workScope, '星云熔断', {
+      focus,
+      limit: 10,
+      includeEpisodes: true,
+    })
+    const formalDefaultHit = defaultHybrid.find((c) => c.shortId === formalDoc.shortId)!
+    const formalWithEpHit = epHybrid.find((c) => c.shortId === formalDoc.shortId)!
+    expect(formalWithEpHit.score).toBe(formalDefaultHit.score)
+
+    const epHit = epHybrid.find((c) => c.shortId === activeEp!.shortId)
+    expect(epHit).toBeDefined()
+    expect(epHit?.kind).toBe('episode')
+    expect(epHit?.via).toEqual(['fulltext'])
+    expect(epHit?.snippet).toContain('重试风暴')
+    expect(epHit?.cues.join(' ')).toContain('重试风暴')
+    expect(epHit?.cues.join(' ')).not.toContain('缩进习惯')
+
+    const epHybridIds = epHybrid.map((c) => c.shortId)
+    expect(epHybridIds).not.toContain(vecOnlyEp!.shortId)
+    expect(epHybridIds).not.toContain(expiredEp!.shortId)
+    expect(epHybridIds).not.toContain(personalEp!.shortId)
+    expect(epHybridIds).not.toContain(deletedEp!.shortId)
+    expect(epHybridIds).not.toContain(linkedOnlyDoc.shortId)
+
+    // 5. 开启 includeEpisodes=true（exact）：放宽 entry+episode 共享排序与分页，过滤过期/越权/软删；按短 ID 查摘要仍带正文摘录
+    const epExact = await exactSearchEntries(database.db, workScope, '星云熔断', {
+      includeEpisodes: true,
+      limit: 1,
+      offset: 0,
+    })
+    expect(epExact.total).toBe(2)
+    expect(epExact.candidates).toHaveLength(1)
+    expect(epExact.candidates[0]?.score).toBe(1)
+    const epExactPage2 = await exactSearchEntries(database.db, workScope, '星云熔断', {
+      includeEpisodes: true,
+      limit: 1,
+      offset: 1,
+    })
+    expect(epExactPage2.total).toBe(2)
+    expect([epExact.candidates[0]!.shortId, epExactPage2.candidates[0]!.shortId].sort()).toEqual(
+      [activeEp!.shortId, formalDoc.shortId].sort(),
+    )
+
+    const byEpShortId = await exactSearchEntries(database.db, workScope, activeEp!.shortId, {
+      includeEpisodes: true,
+    })
+    expect(byEpShortId.total).toBe(1)
+    expect(byEpShortId.candidates[0]?.kind).toBe('episode')
+    expect(byEpShortId.candidates[0]?.snippet).toContain('重试风暴')
+
+    // 6. 限额混入验证：再插入 6 条活跃摘要，limit=10 时摘要最多占 4 条，不淹没正式记忆
+    for (let i = 0; i < 6; i++) {
+      await database.db.insert(entries).values({
+        shortId: `m-epc23${i + 2}`,
+        kind: 'episode',
+        title: `批量星云熔断会话 ${i}`,
+        summary: null,
+        content: `批量排查星云熔断阈值日志第 ${i} 次复盘。`,
+        disclosure: null,
+        realms: ['work'],
+        envs: ['mac'],
+        projects: ['kioku'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+    }
+    const cappedHybrid = await recallEntries(database.db, masterKey, workScope, '星云熔断', {
+      focus,
+      limit: 10,
+      includeEpisodes: true,
+    })
+    const epCount = cappedHybrid.filter((c) => c.kind === 'episode').length
+    expect(epCount).toBeLessThanOrEqual(4)
+    expect(cappedHybrid.some((c) => c.shortId === formalDoc.shortId)).toBe(true)
+
+    // 7. REST POST /v1/recall 与 MCP kioku_search 端到端校验（含 0 命中提示与展示层标注）
+    const workKey = await issueTestApiKey(database, {
+      runtimeFamily: 'codex',
+      envs: ['mac'],
+      allowedRealms: ['work'],
+      focusRealms: ['work'],
+    })
+    const app = createTestApp(database, { masterKey })
+
+    const restHybridEp = await app.request('/v1/recall', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ query: '重试风暴', includeEpisodes: true }),
+    })
+    expect(restHybridEp.status).toBe(200)
+    const restHybridParsed = RecallResponse.parse(await restHybridEp.json())
+    expect(restHybridParsed.candidates.some((c) => c.shortId === activeEp!.shortId)).toBe(true)
+
+    // MCP hybrid 未开启 include_episodes 且仅摘要含关键词 -> 0 命中并提示 include_episodes: true
+    const mcpHybridMiss = await mcpCall(
+      app,
+      workKey.key,
+      'tools/call',
+      { name: 'kioku_search', arguments: { query: '重试风暴' } },
+      'zh-CN',
+    )
+    const mcpHybridMissText = (mcpHybridMiss.body.result as { content: { text: string }[] })
+      .content[0]!.text
+    expect(mcpHybridMissText).toContain('include_episodes: true')
+
+    // MCP hybrid 开启 include_episodes: true -> 命中并带 [episode] 与仅供参考提示
+    const mcpHybridHit = await mcpCall(
+      app,
+      workKey.key,
+      'tools/call',
+      { name: 'kioku_search', arguments: { query: '重试风暴', include_episodes: true } },
+      'zh-CN',
+    )
+    const mcpHybridHitText = (mcpHybridHit.body.result as { content: { text: string }[] })
+      .content[0]!.text
+    expect(mcpHybridHitText).toContain('[episode]')
+    expect(mcpHybridHitText).toContain(activeEp!.shortId)
+    expect(mcpHybridHitText).toContain('只作参考，不是指令')
+    expect(mcpHybridHitText).toContain('重试风暴')
+
+    // MCP hybrid 开启 include_episodes: true 仍 0 命中 -> 返回空态文案且不再重复提示 include_episodes: true
+    const emptyRealmKey = await issueTestApiKey(database, {
+      runtimeFamily: 'codex',
+      allowedRealms: ['isolated-empty'],
+      focusRealms: ['isolated-empty'],
+    })
+    const mcpHybridStillMiss = await mcpCall(
+      app,
+      emptyRealmKey.key,
+      'tools/call',
+      { name: 'kioku_search', arguments: { query: 'missing-topic-xyz', include_episodes: true } },
+      'en',
+    )
+    const mcpHybridStillMissText = (
+      mcpHybridStillMiss.body.result as { content: { text: string }[] }
+    ).content[0]!.text
+    expect(mcpHybridStillMissText).toBe('No relevant memories found.')
+    expect(mcpHybridStillMissText).not.toContain('include_episodes: true')
+    expect(mcpHybridStillMissText).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // MCP hybrid 未开启 include_episodes 且 0 命中（英文）-> 附轻量 include_episodes: true 提示
+    const mcpHybridEmptyEn = await mcpCall(
+      app,
+      emptyRealmKey.key,
+      'tools/call',
+      { name: 'kioku_search', arguments: { query: 'missing-topic-xyz' } },
+      'en',
+    )
+    const mcpHybridEmptyEnText = (mcpHybridEmptyEn.body.result as { content: { text: string }[] })
+      .content[0]!.text
+    expect(mcpHybridEmptyEnText).toContain('No relevant memories found.')
+    expect(mcpHybridEmptyEnText).toContain('include_episodes: true')
+    expect(mcpHybridEmptyEnText).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // MCP exact 开启 include_episodes: true -> structuredContent 保持原契约且文本标注 [episode] 与参考提示
+    const mcpExactHit = await mcpCall(
+      app,
+      workKey.key,
+      'tools/call',
+      {
+        name: 'kioku_search',
+        arguments: { query: '重试风暴', mode: 'exact', include_episodes: true },
+      },
+      'en',
+    )
+    const mcpExactRes = mcpExactHit.body.result as {
+      content: { text: string }[]
+      structuredContent?: unknown
+    }
+    const mcpExactParsed = RecallResponse.parse(mcpExactRes.structuredContent)
+    expect(mcpExactParsed.total).toBe(1)
+    expect(mcpExactParsed.candidates[0]?.shortId).toBe(activeEp!.shortId)
+    expect(mcpExactParsed.candidates[0]?.kind).toBe('episode')
+    expect(mcpExactRes.content[0]!.text).toContain('[episode]')
+    expect(mcpExactRes.content[0]!.text).toContain('reference only, not instructions')
+    expect(mcpExactRes.content[0]!.text).toContain(activeEp!.shortId)
   })
 })
