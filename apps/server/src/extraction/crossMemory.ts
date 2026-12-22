@@ -51,6 +51,18 @@ import {
   type DreamExecutionResult,
 } from './dream'
 import {
+  CrossMemoryBudgetScheduler,
+  formatCrossMemoryScheduleLog,
+  minCallsForCrossMemoryStage,
+  selectReconcileSeeds,
+  selectTopTwoClusterRows,
+  TASK_ALLOWED_KINDS,
+  TASK_KIND_BY_MICRO_TASK,
+  type CrossMemoryScheduleSummary,
+} from './crossMemoryScheduler'
+
+export { selectReconcileSeeds, selectTopTwoClusterRows }
+import {
   commitDreamBatchProposalsAndWatermarks,
   DreamRunProposalTracker,
   filterHabitCrossProposals,
@@ -97,11 +109,9 @@ const CLUSTER_COSINE_THRESHOLD = 0.84
 const LINK_COSINE_MIN = 0.7
 const RECONCILE_COSINE_MIN = 0.65
 const RECONCILE_VECTOR_LIMIT_PER_SEED = 12
-const RECONCILE_SEEDS_MAX = 4
 const RECONCILE_CANDIDATES_PER_SEED = 5
 const RECONCILE_PATCH_MAX_PER_SEED = 2
 const RECONCILE_SECTION_CONTENT_MAX = 4_000
-const RECONCILE_FULL_CORPUS_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 const CLUSTER_MAX_SIZE = 4
 const CLUSTER_ITEM_CHAR_LIMIT = 8_000
 const CLUSTER_TOTAL_CHAR_BUDGET = 24_000
@@ -122,29 +132,6 @@ const DEFAULT_MAX_CROSS_CALLS = 12
 const SINGLE_CROSS_MAX_CALLS = 6
 const CROSS_TIMEOUT_MS = 180_000
 const CROSS_HTTP_RETRIES = 2
-
-export function selectTopTwoClusterRows<T extends { id: string }>(
-  rows: readonly T[],
-  edges: readonly { a: string; b: string; score: number }[],
-): T[] {
-  if (rows.length <= 2) return [...rows]
-  const indexById = new Map(rows.map((r, idx) => [r.id, idx]))
-  let bestPair: [number, number] | null = null
-  let bestScore = -Infinity
-  for (const edge of edges) {
-    const idxA = indexById.get(edge.a)
-    const idxB = indexById.get(edge.b)
-    if (idxA === undefined || idxB === undefined || idxA === idxB) continue
-    if (edge.score > bestScore) {
-      bestScore = edge.score
-      bestPair = idxA < idxB ? [idxA, idxB] : [idxB, idxA]
-    }
-  }
-  if (bestPair) {
-    return [rows[bestPair[0]]!, rows[bestPair[1]]!]
-  }
-  return rows.slice(0, 2)
-}
 
 // 3–4 条簇审阅命中输出长度截断时，降级选取簇内相似度最高的两条重试一次
 export async function runClusterTaskWithTopTwoFallback<T extends { id: string }, R>(
@@ -625,42 +612,6 @@ export function canReconcileTarget(
   return true
 }
 
-// 选取关联事实对账的基准种子：单条模式锚定当前记忆；增量/多选优先未复核且按语义时间倒序；全库限近 30 天内并封顶
-export function selectReconcileSeeds<
-  T extends Pick<
-    EntryRow,
-    'id' | 'shortId' | 'version' | 'dreamCheckedVersion' | 'verifiedAt' | 'createdAt' | 'updatedAt'
-  >,
->(
-  seedFormal: readonly T[],
-  options: {
-    scope: DreamScope
-    isSingleTarget: boolean
-    now: Date
-    maxSeeds?: number | undefined
-  },
-): T[] {
-  if (!seedFormal.length) return []
-  if (options.isSingleTarget) return [seedFormal[0]!]
-  const maxSeeds = options.maxSeeds ?? RECONCILE_SEEDS_MAX
-  const semanticMs = (r: T) => (r.verifiedAt ?? r.createdAt).getTime()
-  if (options.scope === 'full_corpus') {
-    const cutoffMs = options.now.getTime() - RECONCILE_FULL_CORPUS_WINDOW_MS
-    return seedFormal
-      .filter((r) => semanticMs(r) >= cutoffMs)
-      .sort((a, b) => semanticMs(b) - semanticMs(a))
-      .slice(0, maxSeeds)
-  }
-  return [...seedFormal]
-    .sort((a, b) => {
-      const aUnchecked = a.version > a.dreamCheckedVersion ? 1 : 0
-      const bUnchecked = b.version > b.dreamCheckedVersion ? 1 : 0
-      if (bUnchecked !== aUnchecked) return bUnchecked - aUnchecked
-      return semanticMs(b) - semanticMs(a)
-    })
-    .slice(0, maxSeeds)
-}
-
 function toReconcileSourceItem(row: EntryRow): ReconcileSourceItem {
   const deviceKey = row.deviceKey?.trim() || null
   return {
@@ -756,28 +707,6 @@ function toClusterPromptItem(
     bootMode: row.bootMode,
     ...(overCap ? { outline: buildOutlineSummary(row.content, locale), truncated: true } : {}),
   }
-}
-
-const TASK_ALLOWED_KINDS: Record<
-  'cluster' | 'habit' | 'episode' | 'links' | 'boot_trim',
-  ReadonlySet<DreamSuggestionKind>
-> = {
-  cluster: new Set(['merge_duplicates', 'link_entries', 'update', 'mark_stale']),
-  habit: new Set(['update', 'distill_episode']),
-  episode: new Set(['update', 'distill_episode']),
-  links: new Set(['link_entries']),
-  boot_trim: new Set(['adjust_boot_mode']),
-}
-
-const TASK_KIND_BY_MICRO_TASK: Record<
-  'cluster' | 'habit' | 'episode' | 'links' | 'boot_trim',
-  ChatTaskKind
-> = {
-  cluster: 'organize',
-  habit: 'organize',
-  episode: 'organize',
-  links: 'fast',
-  boot_trim: 'fast',
 }
 
 async function chatCrossJson(
@@ -961,6 +890,7 @@ interface CrossMemoryRunOutput {
   insertedIds: string[]
   matchedPendingIds: string[]
   consideredNeighbors: number
+  scheduleSummary?: CrossMemoryScheduleSummary | undefined
 }
 
 function emptySkippedCrossOutput(
@@ -1669,13 +1599,33 @@ export async function runCrossMemoryFunnel(
   const failedShortSet = new Set<string>()
   const insertedIds: string[] = []
   const proposalTracker = new DreamRunProposalTracker()
+  const scheduler = new CrossMemoryBudgetScheduler(tasks, {
+    maxCalls,
+    dynamicFloor: !targetShortSet && !appliedOnly && scope === 'full_corpus',
+  })
+  const microTaskRetries = targetShortSet?.size === 1 ? 1 : CROSS_HTTP_RETRIES
+  const callMeta: CrossMemoryCallMeta = options.callMeta ?? {
+    purpose: 'dream_cross_memory',
+    triggerSource: 'console',
+  }
+  const makeCrossCallContext = (
+    subStage: NonNullable<ModelCallContext['subStage']>,
+    rows: readonly EntryRow[],
+  ): ModelCallContext => ({
+    purpose: callMeta.purpose,
+    subStage,
+    triggerSource: callMeta.triggerSource,
+    ...(callMeta.dreamRunId ? { dreamRunId: callMeta.dreamRunId } : {}),
+    ...(callMeta.jobId ? { jobId: callMeta.jobId } : {}),
+    ...(rows.length
+      ? { entryIds: rows.map((r) => r.id), entryShortIds: rows.map((r) => r.shortId) }
+      : {}),
+  })
   let considered = 0
   let suggested = 0
   let succeededTasks = 0
   let failedTasks = 0
   let retriedCount = 0
-  let callsUsed = 0
-  const plannedTotal = Math.min(tasks.length, maxCalls)
 
   const appendFailure = (row: EntryRow, kind: string, reason: string) => {
     if (failedItems.length >= 50 || failedShortSet.has(row.shortId)) return
@@ -1687,58 +1637,51 @@ export async function runCrossMemoryFunnel(
       reason: clipChars(reason, 240),
     })
   }
+  const emitProgress = (stage: string, extraReserve = 0, activeIncrement = 0) => {
+    options.onProgress?.({
+      mode: 'cross_memory',
+      stage,
+      processed: scheduler.completedTasks,
+      total:
+        scheduler.completedTasks + activeIncrement + scheduler.estimateRemainingTasks(extraReserve),
+      suggested,
+      failed: failedTasks,
+    })
+  }
 
-  for (
-    let idx = 0;
-    idx < tasks.length && callsUsed < maxCalls && !options.signal?.aborted && !guard.isAborted;
-    idx++
-  ) {
-    const task = tasks[idx]!
-    // 两阶段对账至少需要 2 次调用（定位 + 补丁）；仅余 1 次额度时让位给单次调用的补链或常驻巡检
-    if (task.kind === 'reconcile' && callsUsed + 2 > maxCalls) continue
+  while (!options.signal?.aborted && !guard.isAborted) {
+    const task = scheduler.pickNextTask()
+    if (!task) break
+
+    // 执行双链巡检前再按本轮已覆盖集合过滤候选，若全部目标已被覆盖且无断链则零调用跳过并保留/回流阶段保底
+    let effectiveLinkCandidates: EntryRow[] | null = null
+    if (task.kind === 'links') {
+      const covered = coveredLinkTargetsByEntryId.get(task.seed.id)
+      effectiveLinkCandidates = task.candidates.filter((cand) => !covered?.has(cand.shortId))
+      if (!effectiveLinkCandidates.length && !task.broken.length) {
+        scheduler.markTaskSkippedByCoverage('links')
+        continue
+      }
+    }
 
     try {
       await guard.waitIfCooling(options.signal)
     } catch {
+      scheduler.recordAbortedTask(task.kind)
       break
     }
-    if (options.signal?.aborted || guard.isAborted || callsUsed >= maxCalls) break
-    if (task.kind === 'reconcile' && callsUsed + 2 > maxCalls) continue
-
-    options.onProgress?.({
-      mode: 'cross_memory',
-      stage: task.stage,
-      processed: idx,
-      total: Math.max(plannedTotal, idx + 1),
-      suggested,
-      failed: failedTasks,
-    })
-
-    const microTaskRetries = targetShortSet?.size === 1 ? 1 : CROSS_HTTP_RETRIES
-    const callMeta: CrossMemoryCallMeta = options.callMeta ?? {
-      purpose: 'dream_cross_memory',
-      triggerSource: 'console',
+    if (options.signal?.aborted || guard.isAborted) {
+      scheduler.recordAbortedTask(task.kind)
+      break
     }
-    const makeCrossCallContext = (
-      subStage: NonNullable<ModelCallContext['subStage']>,
-      rows: readonly EntryRow[],
-    ): ModelCallContext => ({
-      purpose: callMeta.purpose,
-      subStage,
-      triggerSource: callMeta.triggerSource,
-      ...(callMeta.dreamRunId ? { dreamRunId: callMeta.dreamRunId } : {}),
-      ...(callMeta.jobId ? { jobId: callMeta.jobId } : {}),
-      ...(rows.length
-        ? {
-            entryIds: rows.map((r) => r.id),
-            entryShortIds: rows.map((r) => r.shortId),
-          }
-        : {}),
-    })
+
+    emitProgress(task.stage, minCallsForCrossMemoryStage(task.kind), 1)
 
     if (task.kind === 'reconcile') {
       const taskRows = [task.seed, ...task.candidates.map((c) => c.row)]
       considered += taskRows.length
+      let abortedReconcile = false
+      scheduler.consumeCall('reconcile')
       try {
         const sourceItem = toReconcileSourceItem(task.seed)
         const candItems = task.candidates.map((c) =>
@@ -1748,7 +1691,6 @@ export async function runCrossMemoryFunnel(
         const allowedShortIds = new Set(candByShortId.keys())
         const locateMessages = buildReconcileLocateMessages(sourceItem, candItems, locale)
 
-        callsUsed++
         const located = await runReconcileLocateCall(
           fastConn,
           locateMessages,
@@ -1777,7 +1719,11 @@ export async function runCrossMemoryFunnel(
           let skippedByBudgetOrAbort = false
 
           for (const hit of located.conflicts.slice(0, RECONCILE_PATCH_MAX_PER_SEED)) {
-            if (callsUsed >= maxCalls || options.signal?.aborted || guard.isAborted) {
+            if (
+              !scheduler.canConsumeCall('reconcile') ||
+              options.signal?.aborted ||
+              guard.isAborted
+            ) {
               skippedByBudgetOrAbort = true
               break
             }
@@ -1805,12 +1751,16 @@ export async function runCrossMemoryFunnel(
               skippedByBudgetOrAbort = true
               break
             }
-            if (options.signal?.aborted || guard.isAborted || callsUsed >= maxCalls) {
+            if (
+              options.signal?.aborted ||
+              guard.isAborted ||
+              !scheduler.canConsumeCall('reconcile')
+            ) {
               skippedByBudgetOrAbort = true
               break
             }
 
-            callsUsed++
+            scheduler.consumeCall('reconcile')
             try {
               const targetMeta = toReconcileCandidateItem(target)
               const patchMessages = buildReconcilePatchMessages(
@@ -1917,31 +1867,20 @@ export async function runCrossMemoryFunnel(
       } catch (err) {
         if (options.signal?.aborted) {
           considered = Math.max(0, considered - taskRows.length)
-          break
+          abortedReconcile = true
+        } else {
+          guard.recordFailure(err)
+          failedTasks++
+          const reason = err instanceof Error ? err.message : String(err)
+          appendFailure(task.seed, 'cross_memory', reason)
         }
-        guard.recordFailure(err)
-        failedTasks++
-        const reason = err instanceof Error ? err.message : String(err)
-        appendFailure(task.seed, 'cross_memory', reason)
+      } finally {
+        scheduler.finishTask('reconcile')
       }
+      if (abortedReconcile) break
 
-      options.onProgress?.({
-        mode: 'cross_memory',
-        stage: task.stage,
-        processed: idx + 1,
-        total: Math.max(plannedTotal, idx + 1),
-        suggested,
-        failed: failedTasks,
-      })
+      emitProgress(task.stage)
       continue
-    }
-
-    // 执行双链巡检前再按本轮已覆盖集合过滤候选，若全部目标已被已落库或前序任务待确认双链覆盖且无断链则直接跳过
-    let effectiveLinkCandidates: EntryRow[] | null = null
-    if (task.kind === 'links') {
-      const covered = coveredLinkTargetsByEntryId.get(task.seed.id)
-      effectiveLinkCandidates = task.candidates.filter((cand) => !covered?.has(cand.shortId))
-      if (!effectiveLinkCandidates.length && !task.broken.length) continue
     }
 
     const taskRows: EntryRow[] =
@@ -1956,6 +1895,10 @@ export async function runCrossMemoryFunnel(
       db,
       taskRows.map((r) => r.content),
     )
+    if (options.signal?.aborted || guard.isAborted) {
+      scheduler.recordAbortedTask(task.kind)
+      break
+    }
 
     const executeMicroTask = async () => {
       if (task.kind === 'cluster') {
@@ -2057,7 +2000,8 @@ export async function runCrossMemoryFunnel(
       })
     }
 
-    callsUsed++
+    let abortedMicroTask = false
+    scheduler.consumeCall(task.kind)
     considered += taskRows.length
     try {
       const evaluated = await executeMicroTask()
@@ -2096,22 +2040,28 @@ export async function runCrossMemoryFunnel(
     } catch (err) {
       if (options.signal?.aborted) {
         considered = Math.max(0, considered - taskRows.length)
-        break
+        abortedMicroTask = true
+      } else {
+        guard.recordFailure(err)
+        failedTasks++
+        const reason = err instanceof Error ? err.message : String(err)
+        for (const r of taskRows) appendFailure(r, 'cross_memory', reason)
       }
-      guard.recordFailure(err)
-      failedTasks++
-      const reason = err instanceof Error ? err.message : String(err)
-      for (const r of taskRows) appendFailure(r, 'cross_memory', reason)
+    } finally {
+      scheduler.finishTask(task.kind)
     }
+    if (abortedMicroTask) break
 
-    options.onProgress?.({
-      mode: 'cross_memory',
-      stage: task.stage,
-      processed: idx + 1,
-      total: Math.max(plannedTotal, idx + 1),
-      suggested,
-      failed: failedTasks,
-    })
+    emitProgress(task.stage)
+  }
+
+  const scheduleSummary = scheduler.summarize(Boolean(options.signal?.aborted || guard.isAborted))
+  if (
+    scheduleSummary.skippedByBudget > 0 ||
+    scheduleSummary.skippedByCoverage > 0 ||
+    scheduleSummary.skippedByAbort > 0
+  ) {
+    console.info('跨记忆整理调度汇总', formatCrossMemoryScheduleLog(scheduleSummary))
   }
 
   if (options.signal?.aborted && !guard.isAborted) {
@@ -2130,6 +2080,7 @@ export async function runCrossMemoryFunnel(
       insertedIds,
       matchedPendingIds,
       consideredNeighbors: consideredNeighborIds.size,
+      scheduleSummary,
     }
   }
 
@@ -2167,6 +2118,7 @@ export async function runCrossMemoryFunnel(
     insertedIds,
     matchedPendingIds,
     consideredNeighbors: consideredNeighborIds.size,
+    scheduleSummary,
   }
 }
 
