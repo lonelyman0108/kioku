@@ -53,7 +53,6 @@ import {
 import {
   CrossMemoryBudgetScheduler,
   formatCrossMemoryScheduleLog,
-  minCallsForCrossMemoryStage,
   selectReconcileSeeds,
   selectTopTwoClusterRows,
   TASK_ALLOWED_KINDS,
@@ -1637,16 +1636,28 @@ export async function runCrossMemoryFunnel(
       reason: clipChars(reason, 240),
     })
   }
+  let lastProgressStage: string | null = null
+  let lastProgressProcessed = -1
+  let lastProgressTotal = -1
   const emitProgress = (stage: string, extraReserve = 0, activeIncrement = 0) => {
+    const processed = scheduler.completedTasks
+    const total = processed + activeIncrement + scheduler.estimateRemainingTasks(extraReserve)
+    lastProgressStage = stage
+    lastProgressProcessed = processed
+    lastProgressTotal = total
     options.onProgress?.({
       mode: 'cross_memory',
       stage,
-      processed: scheduler.completedTasks,
-      total:
-        scheduler.completedTasks + activeIncrement + scheduler.estimateRemainingTasks(extraReserve),
+      processed,
+      total,
       suggested,
       failed: failedTasks,
     })
+  }
+  const isLinkTaskCovered = (candidate: MicroTask): boolean => {
+    if (candidate.kind !== 'links' || candidate.broken.length > 0) return false
+    const covered = coveredLinkTargetsByEntryId.get(candidate.seed.id)
+    return candidate.candidates.every((c) => covered?.has(c.shortId))
   }
 
   while (!options.signal?.aborted && !guard.isAborted) {
@@ -1675,7 +1686,7 @@ export async function runCrossMemoryFunnel(
       break
     }
 
-    emitProgress(task.stage, minCallsForCrossMemoryStage(task.kind), 1)
+    emitProgress(task.stage, 1, 1)
 
     if (task.kind === 'reconcile') {
       const taskRows = [task.seed, ...task.candidates.map((c) => c.row)]
@@ -2034,7 +2045,12 @@ export async function runCrossMemoryFunnel(
           })
         insertedIds.push(...batchInserted)
         suggested += batchInserted.length
-        for (const item of committedLinks) markLinkTargetsCovered(item.entryId, item.targetShortIds)
+        if (committedLinks.length) {
+          for (const item of committedLinks) {
+            markLinkTargetsCovered(item.entryId, item.targetShortIds)
+          }
+          scheduler.pruneStageByCoverage('links', isLinkTaskCovered)
+        }
         succeededTasks++
       }
     } catch (err) {
@@ -2055,7 +2071,18 @@ export async function runCrossMemoryFunnel(
     emitProgress(task.stage)
   }
 
-  const scheduleSummary = scheduler.summarize(Boolean(options.signal?.aborted || guard.isAborted))
+  const stoppedByAbort = Boolean(options.signal?.aborted || guard.isAborted)
+  if (
+    !stoppedByAbort &&
+    lastProgressStage &&
+    scheduler.completedTasks > 0 &&
+    (lastProgressProcessed !== scheduler.completedTasks ||
+      lastProgressTotal !== scheduler.completedTasks)
+  ) {
+    emitProgress(lastProgressStage)
+  }
+
+  const scheduleSummary = scheduler.summarize(stoppedByAbort)
   if (
     scheduleSummary.skippedByBudget > 0 ||
     scheduleSummary.skippedByCoverage > 0 ||

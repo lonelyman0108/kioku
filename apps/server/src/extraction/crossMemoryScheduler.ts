@@ -284,6 +284,29 @@ export class CrossMemoryBudgetScheduler<T extends ScheduledTaskLike> {
     }
   }
 
+  // 在前置阶段写回覆盖集合后主动清理队列中已被完全覆盖的任务；若整阶段清空则即时释放保底额度
+  pruneStageByCoverage(stage: CrossMemoryStageKind, shouldSkip: (task: T) => boolean): number {
+    const queue = this.queues[stage]
+    if (!queue.length) return 0
+    let removed = 0
+    const kept: T[] = []
+    for (const task of queue) {
+      if (shouldSkip(task)) {
+        removed++
+      } else {
+        kept.push(task)
+      }
+    }
+    if (removed > 0) {
+      this.queues[stage] = kept
+      this.skippedByCoverage[stage] += removed
+      if (kept.length === 0) {
+        this.floorRemaining[stage] = 0
+      }
+    }
+    return removed
+  }
+
   // 已取出但尚未调用模型的任务因取消或上游熔断中止
   recordAbortedTask(stage: CrossMemoryStageKind): void {
     this.skippedByAbort[stage]++
@@ -292,7 +315,7 @@ export class CrossMemoryBudgetScheduler<T extends ScheduledTaskLike> {
     }
   }
 
-  // 估算当前剩余预算还能启动的任务上限，用于单调准确的进度条 total 汇报
+  // 估算当前剩余预算还能启动的任务上界（按单次最小消耗 1 次调用且 reconcile 仅在余量 >= 2 时可启动，保证进度 total 单调不反弹）
   estimateRemainingTasks(extraReservedCalls = 0): number {
     const budget = Math.max(0, this.remainingCalls - Math.max(0, extraReservedCalls))
     if (budget <= 0) return 0
@@ -303,9 +326,10 @@ export class CrossMemoryBudgetScheduler<T extends ScheduledTaskLike> {
       if (stage === 'reconcile') reconcileTasks += count
       else singleCallTasks += count
     }
-    const maxSingle = Math.min(singleCallTasks, budget)
-    const maxReconcile = Math.min(reconcileTasks, Math.floor((budget - maxSingle) / 2))
-    return maxSingle + maxReconcile
+    if (singleCallTasks === 0) {
+      return budget >= 2 ? Math.min(reconcileTasks, budget - 1) : 0
+    }
+    return Math.min(singleCallTasks + reconcileTasks, budget)
   }
 
   // 汇总本次运行的实际执行数与各阶段跳过数（预算不足 vs 取消/熔断）

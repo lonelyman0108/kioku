@@ -282,4 +282,86 @@ describe('CrossMemoryBudgetScheduler 动态保底预算调度', () => {
     const logObj = formatCrossMemoryScheduleLog(abortSum)
     expect(Object.keys(logObj.stages as Record<string, unknown>)).toEqual(['cluster', 'links'])
   })
+
+  it('pruneStageByCoverage 及时清理已覆盖双链并释放保底，且进度估算 total 全程单调不反弹', () => {
+    // 1. 复现：maxCalls=12，9 个 cluster 覆盖全部 18 个 links 后，reconcile 必须能用满第 2 次 patch
+    const covered = new CrossMemoryBudgetScheduler(
+      makeTasks({ cluster: 9, reconcile: 1, links: 18 }),
+      { maxCalls: 12, dynamicFloor: true },
+    )
+    let reconcilePatches = 0
+    while (true) {
+      const task = covered.pickNextTask()
+      if (!task) break
+      covered.consumeCall(task.kind)
+      if (task.kind === 'cluster') {
+        // 第 9 个 cluster 完成后全部 18 个 links 均被覆盖，主动剪枝释放 links 保底
+        if (task.label === 'cluster-9') {
+          const pruned = covered.pruneStageByCoverage('links', () => true)
+          expect(pruned).toBe(18)
+        }
+      } else if (task.kind === 'reconcile') {
+        for (let p = 0; p < 2; p++) {
+          if (covered.canConsumeCall('reconcile')) {
+            covered.consumeCall('reconcile')
+            reconcilePatches++
+          }
+        }
+      }
+      covered.finishTask(task.kind)
+    }
+    expect(reconcilePatches).toBe(2)
+    const coveredSum = covered.summarize(false)
+    expect(coveredSum.callsUsed).toBe(12)
+    expect(coveredSum.stages.links.skippedByCoverage).toBe(18)
+    expect(coveredSum.stages.reconcile.executedCalls).toBe(3)
+
+    // 2. 仅覆盖部分 links 时保留保底，未覆盖项仍被执行
+    const partialCover = new CrossMemoryBudgetScheduler(makeTasks({ cluster: 3, links: 2 }), {
+      maxCalls: 2,
+      dynamicFloor: true,
+    })
+    const partialRan: string[] = []
+    while (true) {
+      const task = partialCover.pickNextTask()
+      if (!task) break
+      partialRan.push(task.label)
+      partialCover.consumeCall(task.kind)
+      if (task.label === 'cluster-1') {
+        expect(partialCover.pruneStageByCoverage('links', (t) => t.label === 'links-1')).toBe(1)
+      }
+      partialCover.finishTask(task.kind)
+    }
+    expect(partialRan).toEqual(['cluster-1', 'links-2'])
+
+    // 3. 进度 total 单调性校验：maxCalls=4，cluster 3 + reconcile 1(无冲突) + links 1
+    //    此前 0/4 -> 1/4 -> 1/3 -> 2/4 的反弹必须消失，全程单调不升且收尾收敛至 processed===total
+    const mono = new CrossMemoryBudgetScheduler(makeTasks({ cluster: 3, reconcile: 1, links: 1 }), {
+      maxCalls: 4,
+      dynamicFloor: true,
+    })
+    const ticks: Array<[number, number]> = []
+    while (true) {
+      const task = mono.pickNextTask()
+      if (!task) break
+      ticks.push([mono.completedTasks, mono.completedTasks + 1 + mono.estimateRemainingTasks(1)])
+      mono.consumeCall(task.kind)
+      mono.finishTask(task.kind)
+      ticks.push([mono.completedTasks, mono.completedTasks + mono.estimateRemainingTasks(0)])
+    }
+    expect(ticks).toEqual([
+      [0, 4],
+      [1, 4],
+      [1, 4],
+      [2, 4],
+      [2, 4],
+      [3, 4],
+      [3, 4],
+      [4, 4],
+    ])
+    for (let i = 1; i < ticks.length; i++) {
+      expect(ticks[i]![1]).toBeLessThanOrEqual(ticks[i - 1]![1])
+      expect(ticks[i]![0]).toBeLessThanOrEqual(ticks[i]![1])
+    }
+  })
 })
