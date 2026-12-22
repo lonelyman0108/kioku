@@ -1206,5 +1206,64 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
     expect(stepBC.plan).toMatchObject({ action: 'none', reason: 'canary_matched' })
     expect(await database.db.select().from(entryEmbeddings)).toHaveLength(0)
     expect(await countPendingBackfillEmbeddings(database.db, 'shared-space-model')).toBe(1)
+
+    // 4. 升级兼容场景：停用态残留旧版遗留的同名端点 A 向量，重新启用端点 B 时必须全量清空而非保留
+    await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: {
+        providers: [
+          {
+            id: 'p-emb',
+            name: 'Embed Provider',
+            baseUrl: endpointA,
+            enabled: false,
+            apiKey: 'sk-test',
+            models: [{ id: 'm-emb', kind: 'embedding' as const, model: 'shared-space-model' }],
+          },
+        ],
+        bindings: { embedding: { modelRef: { providerId: 'p-emb', modelId: 'm-emb' } } },
+      },
+    })
+    await database.db.insert(entryEmbeddings).values({
+      entryId: entry.id,
+      model: 'shared-space-model',
+      contentHash: hash,
+      embedding: spaceAVec,
+    })
+    const reEnabled = await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointB),
+      embedFn: fakeCanaryEmbed,
+    })
+    expect(reEnabled.plan).toEqual({
+      action: 'purge',
+      keepModel: null,
+      triggerBackfill: true,
+      reason: 'enabled',
+    })
+    expect(await database.db.select().from(entryEmbeddings)).toHaveLength(0)
+
+    // 5. 无效引用拦截：切换端点同时提交不存在的 organize 引用，须在发出任何金丝雀探测前直接抛 400
+    const canarySpy = vi.fn(fakeCanaryEmbed)
+    await expect(
+      saveModelCatalogWithEmbeddingSync({
+        db: database.db,
+        masterKey,
+        patch: {
+          ...catalogPatch(endpointC),
+          bindings: {
+            embedding: { modelRef: { providerId: 'p-emb', modelId: 'm-emb' } },
+            organize: {
+              modelRef: { providerId: 'missing-provider', modelId: 'missing-model' },
+              reasoningEffort: 'default',
+            },
+          },
+        },
+        embedFn: canarySpy,
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+    expect(canarySpy).not.toHaveBeenCalled()
   })
 })

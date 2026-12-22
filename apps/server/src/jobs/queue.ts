@@ -366,9 +366,11 @@ export async function startJobs(options: {
   const enqueueEmbed = (entryId: string) =>
     void send(EMBED_ENTRY, { entryId } satisfies EmbedJobTarget)
 
-  // 被行锁或并发写跳过的词条使用延迟 upsert 跨任务去重重试并做指数退避，失败时向上抛出由调用方感知
+  // 被行锁或并发写跳过的词条使用延迟 upsert 跨任务去重重试并做指数退避，失败时携带已投递子集上抛由调用方感知
   const requeueDrifted = async (entryIds: readonly string[]): Promise<void> => {
     if (stopController.signal.aborted) return
+    const deliveredIds: string[] = []
+    let firstErr: unknown = null
     for (const id of new Set(entryIds)) {
       if (stopController.signal.aborted) return
       const delaySeconds = nextDriftedDelaySeconds(id)
@@ -380,11 +382,17 @@ export async function startJobs(options: {
           retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
           retryBackoff: true,
         })
+        deliveredIds.push(id)
+        scheduleEmbedWakeup(delaySeconds)
       } catch (err: unknown) {
         console.error('延迟重入队嵌入任务失败', loggableError(err))
-        throw err
+        if (firstErr === null) firstErr = err
       }
-      scheduleEmbedWakeup(delaySeconds)
+    }
+    if (firstErr !== null) {
+      const wrapped = firstErr instanceof Error ? firstErr : new Error(String(firstErr))
+      ;(wrapped as Error & { deliveredIds?: string[] }).deliveredIds = deliveredIds
+      throw wrapped
     }
   }
 

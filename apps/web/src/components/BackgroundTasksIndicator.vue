@@ -435,25 +435,22 @@ watch(
       lastSeenBackfillRunId.value = runKey
       void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
       if (bf.lastOutcome === 'cancelled') {
-        toast.add({
-          title:
-            bf.lastUpdatedCount > 0
-              ? tt('toastBackfillCancelledWithCount', { count: bf.lastUpdatedCount })
-              : tt('toastBackfillCancelled'),
-          color: 'neutral',
-        })
+        const title = bf.lastUpdatedCount
+          ? tt('toastBackfillCancelledWithCount', { count: bf.lastUpdatedCount })
+          : tt('toastBackfillCancelled')
+        toast.add({ title, color: 'neutral' })
       } else if (bf.lastOutcome === 'failed') {
-        toast.add({
-          title: bf.lastError
-            ? tt('toastBackfillFailedWithError', { error: bf.lastError })
-            : tt('toastBackfillFailed'),
-          color: 'error',
-        })
+        const title = bf.lastError
+          ? tt('toastBackfillFailedWithError', { error: bf.lastError })
+          : tt('toastBackfillFailed')
+        toast.add({ title, color: 'error' })
       } else if (bf.lastOutcome === 'ok') {
         const deferred = bf.lastDeferredCount ?? 0
         const deferredOnly = bf.lastUpdatedCount === 0 && deferred > 0
         const title = bf.lastUpdatedCount
-          ? tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
+          ? deferred > 0
+            ? tt('toastBackfillDoneWithDeferred', { count: bf.lastUpdatedCount, deferred })
+            : tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
           : deferredOnly
             ? tt('toastBackfillDeferred', { count: deferred })
             : tt('toastBackfillUpToDate')

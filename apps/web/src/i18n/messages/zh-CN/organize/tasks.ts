@@ -39,6 +39,8 @@ export const zhCNOrganizeTasksMessages = {
   'organize.tasks.toastBackfillFailedWithError': '向量补齐失败：{error}',
   'organize.tasks.toastBackfillFailed': '向量补齐失败',
   'organize.tasks.toastBackfillDoneWithCount': '向量补齐完成，已更新 {count} 条索引',
+  'organize.tasks.toastBackfillDoneWithDeferred':
+    '向量补齐完成，已更新 {count} 条，{deferred} 条排入延迟重试',
   'organize.tasks.toastBackfillDeferred': '{count} 条记忆因并发修改已排入延迟重试',
   'organize.tasks.toastBackfillAlreadyRunning': '向量补齐正在进行中',
   'organize.tasks.toastBackfillUpToDate': '向量索引已是最新状态',

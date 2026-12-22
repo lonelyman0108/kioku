@@ -43,6 +43,8 @@ export const enOrganizeTasksMessages = {
   'organize.tasks.toastBackfillFailedWithError': 'Embedding backfill failed: {error}',
   'organize.tasks.toastBackfillFailed': 'Embedding backfill failed',
   'organize.tasks.toastBackfillDoneWithCount': 'Embedding backfill finished; {count} indexed',
+  'organize.tasks.toastBackfillDoneWithDeferred':
+    'Embedding backfill finished; {count} indexed, {deferred} deferred',
   'organize.tasks.toastBackfillDeferred':
     'Embedding backfill deferred {count} items due to concurrent edits',
   'organize.tasks.toastBackfillAlreadyRunning': 'Embedding backfill is already running',

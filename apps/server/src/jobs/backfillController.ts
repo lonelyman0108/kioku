@@ -9,7 +9,9 @@ import { runBackfillEmbeddings } from '../embedding/jobs'
 export const EMBED_BACKFILL_QUEUE = 'embed-backfill'
 const RECENT_BACKFILL_RUNS_LIMIT = 20
 const BACKFILL_PENDING_WINDOW_MS = 15_000
+const BACKFILL_PENDING_WATCHDOG_MS = 14_000
 const QUEUED_SCAN_LIMIT = 20
+const BACKFILL_RETRY_DELAYS_MS = [2_000, 6_000, 15_000, 30_000] as const
 
 export type BackfillEnqueueStatus = 'enqueued' | 'already_running' | 'failed'
 
@@ -28,6 +30,13 @@ export interface BackfillController {
   handleJob(job: { id: string } | undefined): Promise<void>
 }
 
+function extractDeliveredIds(err: unknown): readonly string[] {
+  if (!err || typeof err !== 'object') return []
+  const delivered = (err as { deliveredIds?: unknown }).deliveredIds
+  if (!Array.isArray(delivered)) return []
+  return delivered.filter((item): item is string => typeof item === 'string')
+}
+
 export function createBackfillController(deps: {
   boss: PgBoss
   db: Db
@@ -38,8 +47,10 @@ export function createBackfillController(deps: {
   trackIdSet: (set: Set<string>, id: string) => void
   waitBriefly: (promise: Promise<void> | null, ms?: number) => Promise<void>
   now?: (() => number) | undefined
+  retryDelaysMs?: readonly number[] | undefined
 }): BackfillController {
   const now = deps.now ?? Date.now
+  const retryDelaysMs = deps.retryDelaysMs ?? BACKFILL_RETRY_DELAYS_MS
   let running = false
   let pendingId: string | null = null
   let pendingUntil = 0
@@ -48,6 +59,9 @@ export function createBackfillController(deps: {
   let latestEmbeddingActive = true
   let latestBackfillTriggeredSeq = 0
   let activeBackfillSeq = 0
+  let retryAttempts = 0
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingWatchdogTimer: ReturnType<typeof setTimeout> | null = null
   let abortController: AbortController | null = null
   let runPromise: Promise<void> | null = null
   const handledIds = new Set<string>()
@@ -72,7 +86,7 @@ export function createBackfillController(deps: {
   }
   const recentRuns: EmbeddingBackfillRunSummary[] = []
 
-  // 串行化入队、取消与配置切换副作用判定，消除并发点击或连续切模型时的竞态
+  // 串行化入队、取消、领取与配置切换副作用判定，消除并发点击或连续切模型时的竞态
   let lockTail: Promise<void> = Promise.resolve()
   const withLock = <T>(fn: () => Promise<T>): Promise<T> => {
     const prev = lockTail
@@ -81,6 +95,54 @@ export function createBackfillController(deps: {
       release = resolve
     })
     return prev.then(fn).finally(release)
+  }
+
+  const clearRetryTimer = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+    retryAttempts = 0
+  }
+
+  const clearPendingWatchdog = () => {
+    if (pendingWatchdogTimer !== null) {
+      clearTimeout(pendingWatchdogTimer)
+      pendingWatchdogTimer = null
+    }
+  }
+
+  deps.stopSignal.addEventListener(
+    'abort',
+    () => {
+      clearRetryTimer()
+      clearPendingWatchdog()
+    },
+    { once: true },
+  )
+
+  const schedulePendingWatchdog = () => {
+    clearPendingWatchdog()
+    if (deps.stopSignal.aborted || pendingId === null) return
+    pendingWatchdogTimer = setTimeout(() => {
+      pendingWatchdogTimer = null
+      void withLock(async () => {
+        if (deps.stopSignal.aborted || running || pendingId === null || handledIds.has(pendingId)) {
+          return
+        }
+        const [job] = await deps.boss
+          .findJobs(EMBED_BACKFILL_QUEUE, { id: pendingId })
+          .catch(() => [])
+        if (job && (job.state === 'created' || job.state === 'retry' || job.state === 'active')) {
+          pendingUntil = now() + BACKFILL_PENDING_WINDOW_MS
+          schedulePendingWatchdog()
+        } else {
+          pendingId = null
+          pendingUntil = 0
+        }
+      })
+    }, BACKFILL_PENDING_WATCHDOG_MS)
+    pendingWatchdogTimer.unref?.()
   }
 
   const recordRun = (run: EmbeddingBackfillRunSummary) => {
@@ -102,26 +164,48 @@ export function createBackfillController(deps: {
     if (knownPendingId && !handledIds.has(knownPendingId)) {
       ids.add(knownPendingId)
     }
-    const queuedJobs = await deps.boss
-      .findJobs(EMBED_BACKFILL_QUEUE, { queued: true, limit: QUEUED_SCAN_LIMIT })
-      .catch(() => [])
-    for (const job of queuedJobs) {
-      if ((job.state === 'created' || job.state === 'retry') && !handledIds.has(job.id)) {
-        ids.add(job.id)
+    let after: string | undefined
+    while (true) {
+      const queuedJobs = await deps.boss
+        .findJobs(EMBED_BACKFILL_QUEUE, {
+          queued: true,
+          limit: QUEUED_SCAN_LIMIT,
+          ...(after ? { after } : {}),
+        })
+        .catch(() => null)
+      if (!queuedJobs || queuedJobs.length === 0) break
+      for (const job of queuedJobs) {
+        if ((job.state === 'created' || job.state === 'retry') && !handledIds.has(job.id)) {
+          ids.add(job.id)
+        }
       }
+      if (queuedJobs.length < QUEUED_SCAN_LIMIT) break
+      const lastId = queuedJobs[queuedJobs.length - 1]!.id
+      if (lastId === after) break
+      after = lastId
     }
     const toCancel = [...ids]
-    if (toCancel.length > 0) {
+    if (toCancel.length === 0) return []
+    try {
+      await deps.boss.cancel(EMBED_BACKFILL_QUEUE, toCancel)
+      // 仅在 pg-boss 真正取消成功后登记 cancelledIds，防止取消失败后原任务被复用时遭到误杀
       for (const id of toCancel) deps.trackIdSet(cancelledIds, id)
-      await deps.boss.cancel(EMBED_BACKFILL_QUEUE, toCancel).catch(() => undefined)
+      return toCancel
+    } catch (err: unknown) {
+      console.error('取消等待中的向量补齐任务失败', loggableError(err))
+      return []
     }
-    return toCancel
   }
 
   const enqueueUnlocked = async (opts?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus> => {
     if (deps.stopSignal.aborted) return 'failed'
+    const targetSeq = latestConfigSeq
     const currentMs = now()
     if (running || pendingUntil > currentMs) {
+      if (pendingId !== null) {
+        cancelledIds.delete(pendingId)
+        activeBackfillSeq = Math.max(activeBackfillSeq, targetSeq)
+      }
       if (opts?.rescanOnConflict) {
         rescanRequested = true
       }
@@ -139,7 +223,10 @@ export function createBackfillController(deps: {
         return 'failed'
       }
       if (existingState === 'created' || existingState === 'retry' || existingState === 'active') {
+        cancelledIds.delete(pendingId)
+        activeBackfillSeq = Math.max(activeBackfillSeq, targetSeq)
         pendingUntil = now() + BACKFILL_PENDING_WINDOW_MS
+        schedulePendingWatchdog()
         if (opts?.rescanOnConflict) {
           rescanRequested = true
         }
@@ -147,10 +234,10 @@ export function createBackfillController(deps: {
       }
       pendingId = null
       pendingUntil = 0
+      clearPendingWatchdog()
     }
 
     // 使用 upsert 借助 pg-boss 唯一索引保证等待中的补齐任务在数据库层最多一条
-    const targetSeq = latestConfigSeq
     let upserted: { jobs: string[]; updated: number; inserted: number }
     try {
       upserted = await deps.boss.upsert(
@@ -164,10 +251,16 @@ export function createBackfillController(deps: {
     }
 
     const jobId = upserted.jobs[0] ?? null
+    if (jobId !== null) {
+      cancelledIds.delete(jobId)
+    }
+    activeBackfillSeq = Math.max(activeBackfillSeq, targetSeq)
+
     if (upserted.inserted === 0) {
       if (jobId !== null && !handledIds.has(jobId)) {
         pendingId = jobId
         pendingUntil = now() + BACKFILL_PENDING_WINDOW_MS
+        schedulePendingWatchdog()
       }
       if (opts?.rescanOnConflict) {
         rescanRequested = true
@@ -175,17 +268,42 @@ export function createBackfillController(deps: {
       return 'already_running'
     }
 
-    activeBackfillSeq = Math.max(activeBackfillSeq, targetSeq)
     if (jobId !== null && !handledIds.has(jobId)) {
       pendingId = jobId
       pendingUntil = now() + BACKFILL_PENDING_WINDOW_MS
+      schedulePendingWatchdog()
       progress = {
         processed: 0,
         total: Math.max(0, opts?.total ?? 0),
         model: opts?.model ?? null,
       }
     }
+    clearRetryTimer()
     return 'enqueued'
+  }
+
+  const scheduleBackfillRetry = (targetSeq: number) => {
+    if (deps.stopSignal.aborted || !latestEmbeddingActive) return
+    if (retryTimer !== null || retryAttempts >= retryDelaysMs.length) return
+    const delayMs = retryDelaysMs[retryAttempts]!
+    retryAttempts += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      void withLock(async () => {
+        if (deps.stopSignal.aborted || !latestEmbeddingActive) {
+          clearRetryTimer()
+          return
+        }
+        const status = await enqueueUnlocked({ rescanOnConflict: true })
+        if (status === 'enqueued' || status === 'already_running') {
+          latestBackfillTriggeredSeq = Math.max(latestBackfillTriggeredSeq, targetSeq)
+          clearRetryTimer()
+        } else {
+          scheduleBackfillRetry(targetSeq)
+        }
+      })
+    }, delayMs)
+    retryTimer.unref?.()
   }
 
   const enqueueWithStatus = (opts?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus> =>
@@ -216,6 +334,7 @@ export function createBackfillController(deps: {
   }): Promise<{ cancelled: boolean; promise: Promise<void> | null }> => {
     if (options.clearRescan) {
       rescanRequested = false
+      clearRetryTimer()
     }
     if (options.minSeqExclusive !== undefined && activeBackfillSeq >= options.minSeqExclusive) {
       return { cancelled: false, promise: null }
@@ -226,15 +345,17 @@ export function createBackfillController(deps: {
       await cancelQueuedJobsInBoss(pendingId)
       pendingId = null
       pendingUntil = 0
+      clearPendingWatchdog()
       return { cancelled: true, promise: runPromise }
     }
 
     const total = progress.total
     const model = progress.model
     const cancelledList = await cancelQueuedJobsInBoss(pendingId)
-    pendingId = null
-    pendingUntil = 0
     if (cancelledList.length > 0) {
+      pendingId = null
+      pendingUntil = 0
+      clearPendingWatchdog()
       const nowIso = new Date().toISOString()
       recordRun({
         id: cancelledList[0]!,
@@ -289,101 +410,126 @@ export function createBackfillController(deps: {
       if (notice.seq < latestConfigSeq && latestBackfillTriggeredSeq >= latestConfigSeq) {
         return
       }
-      latestBackfillTriggeredSeq = latestConfigSeq
-      await enqueueUnlocked({ rescanOnConflict: true })
+      const targetSeq = latestConfigSeq
+      const status = await enqueueUnlocked({ rescanOnConflict: true })
+      if (status === 'enqueued' || status === 'already_running') {
+        latestBackfillTriggeredSeq = Math.max(latestBackfillTriggeredSeq, targetSeq)
+        clearRetryTimer()
+      } else {
+        // 入队瞬时失败时不推进已触发序号，挂载有限退避重试防清库后永久漏补齐
+        scheduleBackfillRetry(targetSeq)
+      }
     })
   }
 
   const handleJob = async (job: { id: string } | undefined): Promise<void> => {
     if (!job) return
-    deps.trackIdSet(handledIds, job.id)
-    if (cancelledIds.delete(job.id)) return
-    if (pendingId === job.id || pendingId === null) {
-      pendingId = null
-      pendingUntil = 0
-    }
-    const runAbort = new AbortController()
-    abortController = runAbort
+    const claimed = await withLock(async () => {
+      deps.trackIdSet(handledIds, job.id)
+      if (cancelledIds.delete(job.id)) return null
+      if (pendingId === job.id || pendingId === null) {
+        pendingId = null
+        pendingUntil = 0
+        clearPendingWatchdog()
+      }
+      const runAbort = new AbortController()
+      let resolveRunDone!: () => void
+      runPromise = new Promise<void>((resolve) => {
+        resolveRunDone = resolve
+      })
+      abortController = runAbort
+      running = true
+      activeBackfillSeq = Math.max(activeBackfillSeq, latestConfigSeq)
+      progress = {
+        processed: 0,
+        total: progress.total,
+        model: progress.model,
+      }
+      return { runAbort, resolveRunDone }
+    })
+    if (!claimed) return
+
+    const { runAbort, resolveRunDone } = claimed
     const combinedSignal = AbortSignal.any([deps.stopSignal, runAbort.signal])
-    running = true
-    activeBackfillSeq = Math.max(activeBackfillSeq, latestConfigSeq)
-    progress = {
-      processed: 0,
-      total: progress.total,
-      model: progress.model,
-    }
     let reportedProgress = false
     let committedCount = 0
     const deferredIds = new Set<string>()
+    let requeueFailed = false
     const startedAt = new Date().toISOString()
     let shouldRescanAfter = false
 
-    const run = (async () => {
-      try {
-        const updated = await runBackfillEmbeddings(
-          deps.db,
-          deps.masterKey,
-          combinedSignal,
-          (next) => {
-            reportedProgress = true
-            progress = next
-          },
-          job.id,
-          {
-            onStaleSkipped: async (entryIds) => {
-              for (const id of entryIds) deferredIds.add(id)
+    try {
+      const updated = await runBackfillEmbeddings(
+        deps.db,
+        deps.masterKey,
+        combinedSignal,
+        (next) => {
+          reportedProgress = true
+          progress = next
+        },
+        job.id,
+        {
+          onStaleSkipped: async (entryIds) => {
+            try {
               await deps.requeueDrifted(entryIds)
-            },
-            onChunkCommitted: (written, writtenIds) => {
-              committedCount += written
-              deps.onEntriesCommitted?.(writtenIds)
-            },
+              for (const id of entryIds) deferredIds.add(id)
+            } catch (err) {
+              requeueFailed = true
+              for (const id of extractDeliveredIds(err)) deferredIds.add(id)
+              throw err
+            }
           },
-        )
-        if (updated > 0) console.log(`向量补齐完成：更新 ${updated} 条`)
+          onChunkCommitted: (written, writtenIds) => {
+            committedCount += written
+            deps.onEntriesCommitted?.(writtenIds)
+          },
+        },
+      )
+      if (updated > 0) console.log(`向量补齐完成：更新 ${updated} 条`)
+      recordRun({
+        id: job.id,
+        outcome: runAbort.signal.aborted ? 'cancelled' : 'ok',
+        processed: reportedProgress ? progress.processed : updated,
+        total: reportedProgress ? progress.total : updated,
+        updated,
+        ...(deferredIds.size > 0 ? { deferred: deferredIds.size } : {}),
+        model: progress.model,
+        error: null,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+      })
+    } catch (err) {
+      if (runAbort.signal.aborted) {
         recordRun({
           id: job.id,
-          outcome: runAbort.signal.aborted ? 'cancelled' : 'ok',
-          processed: reportedProgress ? progress.processed : updated,
-          total: reportedProgress ? progress.total : updated,
-          updated,
+          outcome: 'cancelled',
+          processed: reportedProgress ? progress.processed : 0,
+          total: reportedProgress ? progress.total : 0,
+          updated: committedCount,
           ...(deferredIds.size > 0 ? { deferred: deferredIds.size } : {}),
           model: progress.model,
           error: null,
           startedAt,
           finishedAt: new Date().toISOString(),
         })
-      } catch (err) {
-        if (runAbort.signal.aborted) {
-          recordRun({
-            id: job.id,
-            outcome: 'cancelled',
-            processed: reportedProgress ? progress.processed : 0,
-            total: reportedProgress ? progress.total : 0,
-            updated: committedCount,
-            ...(deferredIds.size > 0 ? { deferred: deferredIds.size } : {}),
-            model: progress.model,
-            error: null,
-            startedAt,
-            finishedAt: new Date().toISOString(),
-          })
-        } else {
-          const message = err instanceof Error ? err.message : String(err)
-          console.error('向量补齐失败', loggableError(err))
-          recordRun({
-            id: job.id,
-            outcome: 'failed',
-            processed: reportedProgress ? progress.processed : 0,
-            total: reportedProgress ? progress.total : 0,
-            updated: committedCount,
-            ...(deferredIds.size > 0 ? { deferred: deferredIds.size } : {}),
-            model: progress.model,
-            error: message.slice(0, 300),
-            startedAt,
-            finishedAt: new Date().toISOString(),
-          })
-        }
-      } finally {
+      } else {
+        const message = err instanceof Error ? err.message : String(err)
+        console.error('向量补齐失败', loggableError(err))
+        recordRun({
+          id: job.id,
+          outcome: 'failed',
+          processed: reportedProgress ? progress.processed : 0,
+          total: reportedProgress ? progress.total : 0,
+          updated: committedCount,
+          ...(deferredIds.size > 0 ? { deferred: deferredIds.size } : {}),
+          model: progress.model,
+          error: message.slice(0, 300),
+          startedAt,
+          finishedAt: new Date().toISOString(),
+        })
+      }
+    } finally {
+      await withLock(async () => {
         // cancel() 会先清空 rescanRequested；若此处仍为 true 说明在取消后又收到新一轮后台重扫请求
         shouldRescanAfter = rescanRequested && !deps.stopSignal.aborted
         rescanRequested = false
@@ -392,11 +538,19 @@ export function createBackfillController(deps: {
         runPromise = null
         pendingId = null
         pendingUntil = 0
-      }
-    })()
-
-    runPromise = run
-    await run
+        clearPendingWatchdog()
+        if (
+          !shouldRescanAfter &&
+          requeueFailed &&
+          latestEmbeddingActive &&
+          !runAbort.signal.aborted
+        ) {
+          // 延迟重试投递失败时自动挂载有限退避补偿重扫，避免 retryLimit=0 导致跳过项永久漏嵌
+          scheduleBackfillRetry(latestConfigSeq)
+        }
+      })
+      resolveRunDone()
+    }
 
     if (shouldRescanAfter && latestEmbeddingActive) {
       void enqueue({ rescanOnConflict: false })

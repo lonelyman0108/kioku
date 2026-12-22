@@ -33,11 +33,11 @@ import {
   clearDreamScheduleFailurePauses,
   loadDreamState,
   loadModelCatalog,
-  loadResolvedModelForSlot,
   loadSavedProviderApiKey,
   resolveCatalogSlot,
   shouldAutoEnableDream,
   skipModelOnboarding,
+  summarizeModelSlot,
   toPublicModelProviders,
   updateDreamConfig,
   type StoredModelCatalog,
@@ -369,13 +369,9 @@ export function settingsRoutes(deps: Deps) {
       if (deps.jobs?.getEmbeddingBackfillState?.().running) {
         return c.json({ queued: 0, status: 'already_running' as const }, 200)
       }
-      const embeddingModel = await loadResolvedModelForSlot(
-        deps.db,
-        deps.masterKey,
-        'embedding',
-        null,
-      ).catch(() => null)
-      if (!embeddingModel) {
+      const catalog = await loadModelCatalog(deps.db, localeOf(c))
+      const embeddingModel = summarizeModelSlot(catalog, 'embedding')
+      if (!embeddingModel?.enabled) {
         return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
       }
       const pending = await countPendingBackfillEmbeddings(deps.db, embeddingModel.model)

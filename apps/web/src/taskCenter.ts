@@ -334,10 +334,17 @@ function summarizeBackfillRun(run: EmbeddingBackfillRunSummary): string {
       ? t('taskCenter.backfill.cancelledWithUpdated', { count: run.updated })
       : t('taskCenter.dream.cancelled')
   }
+  const deferred = run.deferred ?? 0
   if (run.updated > 0) {
-    return run.model
+    const base = run.model
       ? t('taskCenter.backfill.updatedWithModel', { count: run.updated, model: run.model })
       : t('taskCenter.backfill.updated', { count: run.updated })
+    return deferred > 0
+      ? `${base} · ${t('taskCenter.backfill.deferred', { count: deferred })}`
+      : base
+  }
+  if (deferred > 0) {
+    return t('taskCenter.backfill.deferred', { count: deferred })
   }
   return t('taskCenter.backfill.upToDate')
 }

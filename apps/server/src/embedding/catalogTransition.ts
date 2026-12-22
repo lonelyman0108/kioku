@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
+import { DEFAULT_LOCALE, type Locale, type ModelBindingsConfig } from '@kioku/contracts'
 import { ne, sql } from 'drizzle-orm'
 
 import type { MasterKey } from '../crypto/keyring'
@@ -16,10 +16,12 @@ import {
   resolveCatalogSlot,
   saveModelCatalog,
   summarizeModelSlot,
+  validateCatalogReferences,
   type ResolvedSlotSummary,
   type SaveModelCatalogPatch,
   type SaveModelCatalogResult,
   type StoredModelCatalog,
+  type StoredModelProvider,
 } from '../models/store'
 import {
   classifyEmbeddingConfigChange,
@@ -194,6 +196,51 @@ function resolvePatchedEmbeddingPreview(
   }
 }
 
+function validatePatchedCatalogBeforeProbe(
+  previous: StoredModelCatalog,
+  patch: SaveModelCatalogPatch,
+  locale: Locale,
+): void {
+  const nextProviders: StoredModelProvider[] =
+    patch.providers !== undefined
+      ? patch.providers.map((input) => ({
+          id: input.id,
+          name: input.name,
+          baseUrl: normalizeBaseUrl(input.baseUrl),
+          enabled: input.enabled,
+          apiKey: null,
+          models: input.models.map((m) => ({
+            id: m.id,
+            kind: m.kind,
+            model: m.model,
+            ...(m.label?.trim() ? { label: m.label.trim() } : {}),
+          })),
+        }))
+      : previous.providers
+  const nextBindings: ModelBindingsConfig = {
+    embedding:
+      patch.bindings?.embedding !== undefined
+        ? { modelRef: patch.bindings.embedding.modelRef }
+        : previous.bindings.embedding,
+    fast:
+      patch.bindings?.fast !== undefined
+        ? {
+            mode: patch.bindings.fast.mode,
+            modelRef: patch.bindings.fast.mode === 'custom' ? patch.bindings.fast.modelRef : null,
+            reasoningEffort: patch.bindings.fast.reasoningEffort,
+          }
+        : previous.bindings.fast,
+    organize:
+      patch.bindings?.organize !== undefined
+        ? {
+            modelRef: patch.bindings.organize.modelRef,
+            reasoningEffort: patch.bindings.organize.reasoningEffort,
+          }
+        : previous.bindings.organize,
+  }
+  validateCatalogReferences(nextProviders, nextBindings, locale)
+}
+
 function buildPlanFromVerifiedProbe(
   previousEmbedding: ResolvedSlotSummary | null,
   nextEmbedding: ResolvedSlotSummary | null,
@@ -207,9 +254,10 @@ function buildPlanFromVerifiedProbe(
     return { action: 'purge', keepModel: null, triggerBackfill: false, reason: 'disabled' }
   }
   if (kind === 'enabled') {
+    // 从停用态重新启用时清空全部遗留向量，避免旧版遗留的同名异端点向量被误保留
     return {
       action: 'purge',
-      keepModel: nextEmbedding!.model,
+      keepModel: null,
       triggerBackfill: true,
       reason: 'enabled',
     }
@@ -285,6 +333,8 @@ export async function saveModelCatalogWithEmbeddingSync(params: {
     const outcome: TxOutcome = await params.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${MODEL_CATALOG_LOCK_KEY}))`)
       const currentCatalog = await loadModelCatalog(tx, locale)
+      // 在发出任何外部金丝雀探测请求之前先完成引用完整性校验，避免无效配置白跑网络探测
+      validatePatchedCatalogBeforeProbe(currentCatalog, params.patch, locale)
       const currentPreview = resolveCurrentEmbeddingPreview(
         currentCatalog,
         params.masterKey,
