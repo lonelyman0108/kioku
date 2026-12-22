@@ -2,6 +2,8 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.getUnsupported': '不支持 GET 订阅',
   'agent.mcp.internalError': '服务内部错误，请稍后重试',
   'agent.mcp.searchEmpty': '未召回到相关记忆。',
+  'agent.mcp.search.includeEpisodesHint':
+    '提示：默认不检索近期会话摘要；如需一并检索，可传 `include_episodes: true`。',
   'agent.mcp.searchHybridLimitExceeded':
     'hybrid 模式下 limit 最多为 {max}（如需更多请使用 mode: "exact"）',
   'agent.mcp.deleted': '已将 {id} 移入回收站。',
@@ -155,6 +157,8 @@ export const zhCNAgentMcpMessages = {
     '项目条件（hybrid 作临时焦点排序；exact 严格按项目标签过滤，不含未标项目的记忆）',
   'agent.mcp.tool.search.runtime':
     '客户端条件（hybrid 作临时焦点排序；exact 严格按客户端标签过滤，不含未标客户端的记忆）',
+  'agent.mcp.tool.search.includeEpisodes':
+    '是否一并检索活跃未过期的近期会话摘要（默认 false；hybrid 模式走独立全文通道限额混入仅供参考，exact 模式与正式记忆共享筛选与分页）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间与双链邻居；支持先看大纲或按二级小节直取',

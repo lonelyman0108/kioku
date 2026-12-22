@@ -502,6 +502,7 @@ export function formatCredentialRevealText(
 export interface FormatExactSearchOptions {
   query: string
   hasExplicitSceneFilter?: boolean | undefined
+  includeEpisodes?: boolean | undefined
   locale?: Locale | undefined
 }
 
@@ -522,6 +523,9 @@ export function formatExactSearchResponse(
     if (options.hasExplicitSceneFilter) {
       lines.push(t(locale, 'agent.mcp.exact.sceneFilterHint'))
     }
+    if (!options.includeEpisodes) {
+      lines.push(t(locale, 'agent.mcp.search.includeEpisodesHint'))
+    }
     if (shouldHintHybridFallback(trimmedQuery)) {
       lines.push(t(locale, 'agent.mcp.exact.hybridFallbackHint'))
     }
@@ -537,8 +541,12 @@ export function formatExactSearchResponse(
       end,
     }),
   ]
+  if (res.candidates.some((item) => item.kind === 'episode')) {
+    lines.push(t(locale, 'agent.recall.episodeReferenceNote'))
+  }
 
   for (const item of res.candidates) {
+    const kindBadge = item.kind === 'episode' ? '[episode] ' : ''
     const tags = [...item.projects, ...item.envs, ...item.realms, ...item.runtimes]
     const scopeHint = tags.length ? ` [${tags.join(', ')}]` : ''
     const updated = item.updatedAt
@@ -548,7 +556,9 @@ export function formatExactSearchResponse(
       item.charCount !== undefined && item.charCount >= RECALL_LONG_ENTRY_CHARS
         ? t(locale, 'agent.recall.recallLongHint', { k: (item.charCount / 1000).toFixed(1) })
         : ''
-    lines.push(`- ${item.shortId} · ${inlineText(item.title)}${scopeHint}${updated}${sizeHint}`)
+    lines.push(
+      `- ${kindBadge}${item.shortId} · ${inlineText(item.title)}${scopeHint}${updated}${sizeHint}`,
+    )
     if (item.snippet) {
       lines.push(t(locale, 'agent.mcp.exact.snippetLine', { snippet: item.snippet }))
     } else if (item.summary?.trim()) {

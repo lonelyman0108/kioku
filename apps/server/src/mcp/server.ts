@@ -284,6 +284,10 @@ export function createKiokuMcpServer(
         realm: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.realm')),
         project: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.project')),
         runtime: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.runtime')),
+        include_episodes: z
+          .boolean()
+          .optional()
+          .describe(t(locale, 'agent.mcp.tool.search.includeEpisodes')),
       },
     },
     (args) =>
@@ -291,6 +295,7 @@ export function createKiokuMcpServer(
         'kioku_search',
         async () => {
           const mode = args.mode ?? 'hybrid'
+          const includeEpisodes = args.include_episodes === true
           if (mode === 'exact') {
             const limit = args.limit ?? DEFAULT_EXACT_SEARCH_LIMIT
             const offset = args.offset ?? 0
@@ -302,6 +307,7 @@ export function createKiokuMcpServer(
             const result = await exactSearchEntries(deps.db, key, args.query, {
               limit,
               offset,
+              includeEpisodes,
               filters: {
                 ...(args.env !== undefined ? { envs: [args.env] } : {}),
                 ...(args.realm !== undefined ? { realms: [args.realm] } : {}),
@@ -316,6 +322,7 @@ export function createKiokuMcpServer(
               text: formatExactSearchResponse(result, {
                 query: args.query,
                 hasExplicitSceneFilter,
+                includeEpisodes,
                 locale,
               }),
               structuredContent: {
@@ -349,6 +356,7 @@ export function createKiokuMcpServer(
           const candidates = await recallEntries(deps.db, deps.masterKey, key, args.query, {
             focus,
             limit: args.limit ?? 10,
+            includeEpisodes,
             ...(deps.recallMinScore !== undefined ? { hybridMinScore: deps.recallMinScore } : {}),
             locale,
             callContext: {
@@ -357,7 +365,11 @@ export function createKiokuMcpServer(
               apiKeyId: key.keyId,
             },
           })
-          if (!candidates.length) return t(locale, 'agent.mcp.searchEmpty')
+          if (!candidates.length) {
+            return includeEpisodes
+              ? t(locale, 'agent.mcp.searchEmpty')
+              : `${t(locale, 'agent.mcp.searchEmpty')}\n${t(locale, 'agent.mcp.search.includeEpisodesHint')}`
+          }
           return formatRecallBlock(candidates, undefined, locale)
         },
         locale,
