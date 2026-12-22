@@ -4,8 +4,6 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.getUnsupported': '不支援 GET 訂閱',
   'agent.mcp.internalError': '服務內部錯誤，請稍後重試',
   'agent.mcp.searchEmpty': '未召回到相關記憶。',
-  'agent.mcp.search.includeEpisodesHint':
-    '提示：預設不檢索近期工作階段摘要；如需一併檢索，可傳 `include_episodes: true`。',
   'agent.mcp.searchHybridLimitExceeded':
     'hybrid 模式下 limit 最多為 {max}（如需更多請使用 mode: "exact"）',
   'agent.mcp.deleted': '已將 {id} 移入資源回收筒。',
@@ -15,8 +13,6 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.deletedBacklinksMore': '- 其餘 {count} 條已省略，可按短 ID 檢索定位',
 
   'agent.mcp.exact.empty': '找不到包含「{query}」的精確比對結果（共 0 條）。',
-  'agent.mcp.exact.sceneFilterHint':
-    '提示：目前場景篩選下沒有符合項目，可移除 env / realm / project / runtime 篩選後重試。',
   'agent.mcp.exact.hybridFallbackHint':
     '提示：未找到字面完全符合的結果；如需語意或主題檢索，請改用預設 mode: "hybrid"。',
   'agent.mcp.exact.outOfRange': '精確比對共 {total} 條，目前偏移 offset={offset} 已超出結果範圍。',
@@ -152,15 +148,11 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.search.limit': '回傳條數，預設 10（hybrid 最多 30，exact 最多 50）',
   'agent.mcp.tool.search.offset': '分頁偏移量，僅 mode="exact" 生效（預設 0，上限 5000）',
   'agent.mcp.tool.search.env':
-    '環境條件（hybrid 作暫時焦點排序；exact 嚴格按環境標籤篩選，不含未標環境的記憶），如 mac、win、linux',
+    '環境條件（hybrid 作暫時焦點排序，exact 按環境標籤篩選），如 mac、win、linux',
   'agent.mcp.tool.search.realm':
-    '場域條件（hybrid 作暫時焦點排序；exact 嚴格按場域標籤篩選，不含未標場域的記憶；均不放寬金鑰授權邊界）',
-  'agent.mcp.tool.search.project':
-    '專案條件（hybrid 作暫時焦點排序；exact 嚴格按專案標籤篩選，不含未標專案的記憶）',
-  'agent.mcp.tool.search.runtime':
-    '用戶端條件（hybrid 作暫時焦點排序；exact 嚴格按用戶端標籤篩選，不含未標用戶端的記憶）',
-  'agent.mcp.tool.search.includeEpisodes':
-    '是否一併檢索活躍未過期的近期工作階段摘要（預設 false；hybrid 模式走獨立全文通道限額混入僅供參考，exact 模式與正式記憶共用篩選與分頁）',
+    '場域條件（hybrid 作暫時焦點排序，exact 按場域標籤篩選；均不放寬金鑰授權邊界）',
+  'agent.mcp.tool.search.project': '專案條件（hybrid 作暫時焦點排序，exact 按專案標籤篩選）',
+  'agent.mcp.tool.search.runtime': '用戶端條件（hybrid 作暫時焦點排序，exact 按用戶端標籤篩選）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間與雙鏈鄰居；支援先看大綱或按二級小節直取',

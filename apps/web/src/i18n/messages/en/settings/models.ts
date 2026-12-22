@@ -225,7 +225,6 @@ export const enSettingsModelsMessages = {
   'settings.models.routing.savedWithAutoOrganize':
     'Model routing saved; incremental organize enabled automatically',
   'settings.models.routing.backfillQueued': 'Queued {count} memories for vector indexing',
-  'settings.models.routing.backfillAlreadyRunning': 'Embedding backfill is already running',
   'settings.models.routing.backfillAllDone': 'All memories are already indexed',
   'settings.models.routing.backfillNothingToCancel': 'No running backfill task to cancel',
   'settings.models.routing.backfillStartFailed': 'Failed to start backfill',

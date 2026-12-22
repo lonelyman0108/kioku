@@ -213,7 +213,6 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.routing.saved': '功能選用已儲存',
   'settings.models.routing.savedWithAutoOrganize': '功能選用已儲存，已自動開啟增量整理',
   'settings.models.routing.backfillQueued': '已加入向量補齊佇列（{count} 條）',
-  'settings.models.routing.backfillAlreadyRunning': '向量補齊正在進行中',
   'settings.models.routing.backfillAllDone': '目前全部記憶均已完成向量索引',
   'settings.models.routing.backfillNothingToCancel': '目前沒有可取消的向量補齊任務',
   'settings.models.routing.backfillStartFailed': '觸發補齊失敗',

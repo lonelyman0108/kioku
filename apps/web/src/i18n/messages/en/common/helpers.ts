@@ -81,7 +81,6 @@ export const enCommonHelpersMessages = {
   'taskCenter.backfill.cancelledWithUpdated': 'Cancelled · updated {count} embeddings',
   'taskCenter.backfill.updatedWithModel': 'Updated {count} embeddings · {model}',
   'taskCenter.backfill.updated': 'Updated {count} embeddings',
-  'taskCenter.backfill.deferred': '{count} deferred for retry',
   'taskCenter.backfill.upToDate': 'Embeddings are up to date',
 
   'markdown.wikiLinkTitle': '{title} ({shortId})',

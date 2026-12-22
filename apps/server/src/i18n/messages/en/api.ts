@@ -199,7 +199,6 @@ export const enApiMessages = {
 
   'settings.providerIdRequired': 'Provider ID is required when reusing a saved key',
   'settings.embeddingNotConfigured': 'Embedding model is not configured or enabled',
-  'settings.backfillStartFailed': 'Failed to enqueue embedding backfill task',
 
   'models.masterKeyRequiredSave':
     'KIOKU_MASTER_KEY is not configured; cannot encrypt and save model API keys',

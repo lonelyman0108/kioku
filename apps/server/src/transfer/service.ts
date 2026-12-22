@@ -787,7 +787,7 @@ export async function applyTransferImport(
   emit?.()
 
   if (outcome.createdEntries > 0) {
-    void jobs?.enqueueBackfill({ rescanOnConflict: true })
+    void jobs?.enqueueBackfill()
   }
 
   return outcome

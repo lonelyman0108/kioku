@@ -39,10 +39,9 @@ import {
 import { clipChars } from '../recall/recall'
 import { runCrossMemoryFunnel } from './crossMemory'
 import {
+  advanceDreamCheckedVersions,
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
-  commitDreamBatchProposalsAndWatermarks,
-  DreamRunProposalTracker,
   executeStandardBatchWithSplit,
   fetchNextStandardBatch,
   hasRemainingStandardCandidates,
@@ -86,7 +85,11 @@ import {
 import { buildDreamStateView, summarizeOrganizeModel } from './dreamSchedule'
 import { inboxOrderByClauses } from './inboxOrdering'
 import { safeLoadInstanceLocale } from './prompt'
-import { insertDreamProposal } from './reorganizeSuggestions'
+import {
+  insertDreamProposal,
+  suggestionFingerprint,
+  type InsertDreamProposalOptions,
+} from './reorganizeSuggestions'
 import {
   countTidyPending,
   loadFrequentTopics,
@@ -97,7 +100,6 @@ import {
   type TidyCandidateRow,
 } from './tidyQueries'
 
-export { suggestionFingerprint, type InsertDreamProposalOptions } from './reorganizeSuggestions'
 export {
   BatchResilienceGuard,
   buildStandardDreamMessages,
@@ -115,8 +117,10 @@ export {
   STANDARD_NEIGHBOR_CHARS_PER_ITEM,
   STANDARD_NEIGHBOR_MIN_BUDGET,
   STANDARD_TOTAL_CHAR_BUDGET,
+  suggestionFingerprint,
   toPromptItem,
   type FatalUpstreamCategory,
+  type InsertDreamProposalOptions,
   type PackedStandardDreamItems,
   type StandardSubcallBudget,
   type TidyCandidateRow,
@@ -775,10 +779,9 @@ export async function runDream(
     const attemptedIds = new Set<string>()
     const cooldownFailed: { id: string; version: number }[] = []
     const cooldownClearedIds = new Set<string>()
-    const proposalTracker = new DreamRunProposalTracker()
-    let succeededBatches = 0,
-      failedCount = 0,
-      softWallReached = false
+    let succeededBatches = 0
+    let failedCount = 0
+    let softWallReached = false
     const standardStartedAt = Date.now()
     const standardFailures: { shortId: string; reason: string }[] = []
 
@@ -961,17 +964,16 @@ export async function runDream(
               failedCount += subBatch.length
               totalConsidered += subBatch.length
             } else {
-              const { insertedIds } = await commitDreamBatchProposalsAndWatermarks(db, {
-                watermarkRows: subBatch,
-                proposals: evaluated.proposals,
-                rowById,
-                forceRegenerate,
-                proposalTracker,
-              })
-              totalSuggested += insertedIds.length
+              for (const prop of evaluated.proposals) {
+                const insertedId = await insertDreamProposal(db, prop, rowById, { forceRegenerate })
+                if (insertedId) totalSuggested++
+              }
+
+              await advanceDreamCheckedVersions(db, subBatch)
               for (const row of subBatch) {
-                if (Object.prototype.hasOwnProperty.call(failedCooldown, row.id))
+                if (Object.prototype.hasOwnProperty.call(failedCooldown, row.id)) {
                   cooldownClearedIds.add(row.id)
+                }
               }
               succeededBatches++
               totalSucceeded += subBatch.length

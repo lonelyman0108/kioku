@@ -17,12 +17,9 @@ import { sql } from 'drizzle-orm'
 
 import { consoleAuditActor } from '../audit/context'
 import { AuditService } from '../audit/service'
-import {
-  saveModelCatalogWithEmbeddingSync,
-  type EmbeddingTransitionNotice,
-} from '../embedding/catalogTransition'
-import { countPendingBackfillEmbeddings } from '../embedding/jobs'
-import { getEmbeddingCoverage } from '../embedding/worker'
+import { resolveEmbeddingPurgePlan } from '../embedding/canary'
+import { countMissingEmbeddings } from '../embedding/jobs'
+import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { extractBaseUrlHost } from '../http/redact'
@@ -35,9 +32,9 @@ import {
   loadModelCatalog,
   loadSavedProviderApiKey,
   resolveCatalogSlot,
+  saveModelCatalog,
   shouldAutoEnableDream,
   skipModelOnboarding,
-  summarizeModelSlot,
   toPublicModelProviders,
   updateDreamConfig,
   type StoredModelCatalog,
@@ -94,12 +91,8 @@ const backfillRoute = createRoute({
   method: 'post',
   path: '/console/settings/embedding/backfill',
   tags: ['settings'],
-  summary: '触发缺失或已过期向量的后台补齐任务',
-  responses: {
-    200: jsonResponse('入队结果', RebuildEmbeddingsResponse),
-    503: jsonResponse('后台任务入队失败', ErrorResponse),
-    ...errors,
-  },
+  summary: '触发缺失向量的后台补齐任务',
+  responses: { 200: jsonResponse('入队结果', RebuildEmbeddingsResponse), ...errors },
 })
 
 const cancelBackfillRoute = createRoute({
@@ -266,69 +259,68 @@ export function settingsRoutes(deps: Deps) {
       const body = c.req.valid('json')
       const hasCatalogPatch = body.providers !== undefined || body.bindings !== undefined
 
-      let pendingTransition: EmbeddingTransitionNotice | null = null
+      let triggerBackfill = false
       let chatNewlyEnabled = false
       let hadPreviousChatConfig = false
 
-      try {
-        if (hasCatalogPatch) {
-          const synced = await saveModelCatalogWithEmbeddingSync({
-            db: deps.db,
-            masterKey: deps.masterKey,
-            patch: {
-              ...(body.providers !== undefined ? { providers: body.providers } : {}),
-              ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
-            },
-            locale: localeOf(c),
-            ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
+      if (hasCatalogPatch) {
+        const saved = await saveModelCatalog(
+          deps.db,
+          deps.masterKey,
+          {
+            ...(body.providers !== undefined ? { providers: body.providers } : {}),
+            ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
+          },
+          localeOf(c),
+        )
+        const changes = summarizeCatalogChanges(saved.previous, saved.next)
+        if (changes) {
+          await audit.recordFailOpen({
+            ...consoleAuditActor(c, trustedProxies),
+            category: 'config',
+            action: 'settings.models_update',
+            outcome: 'ok',
+            targetType: 'settings',
+            targetId: 'models',
+            meta: changes,
           })
-          const { saved, transition } = synced
-          pendingTransition = transition
-          const changes = summarizeCatalogChanges(saved.previous, saved.next)
-          if (changes) {
-            await audit.recordFailOpen({
-              ...consoleAuditActor(c, trustedProxies),
-              category: 'config',
-              action: 'settings.models_update',
-              outcome: 'ok',
-              targetType: 'settings',
-              targetId: 'models',
-              meta: changes,
-            })
-          }
-          hadPreviousChatConfig = saved.hadPreviousChatConfig
-          chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
-          if (
-            didChatSlotConfigChange(saved.previous, saved.next, 'organize') ||
-            didChatSlotConfigChange(saved.previous, saved.next, 'fast')
-          ) {
-            await clearDreamScheduleFailurePauses(deps.db)
-          }
         }
-
-        if (body.dream !== undefined) {
-          await updateDreamConfig(deps.db, body.dream, { markConfiguredByUser: true })
-        } else if (
-          chatNewlyEnabled &&
-          (await shouldAutoEnableDream(deps.db, hadPreviousChatConfig))
+        const embeddingPlan = await resolveEmbeddingPurgePlan({
+          previousCatalog: saved.previous,
+          nextCatalog: saved.next,
+          previousEmbedding: saved.previousEmbedding,
+          nextEmbedding: saved.nextEmbedding,
+          masterKey: deps.masterKey,
+          locale: localeOf(c),
+          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
+        })
+        if (embeddingPlan.action === 'purge') {
+          await deps.jobs?.cancelEmbeddingBackfill?.()
+          await purgeStaleEmbeddings(deps.db, embeddingPlan.keepModel)
+          if (embeddingPlan.triggerBackfill) triggerBackfill = true
+        }
+        hadPreviousChatConfig = saved.hadPreviousChatConfig
+        chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
+        if (
+          didChatSlotConfigChange(saved.previous, saved.next, 'organize') ||
+          didChatSlotConfigChange(saved.previous, saved.next, 'fast')
         ) {
-          // 首次启用对话模型且用户未手工配置过定时整理时，联动默认开启增量整理（24h）
-          await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
+          await clearDreamScheduleFailurePauses(deps.db)
         }
-      } finally {
-        // 模型目录与清库事务一旦提交，即使后续定时整理等附属写入失败，仍必须交付过渡通知防永久漏补齐
-        if (pendingTransition) {
-          if (deps.jobs?.applyEmbeddingTransition) {
-            await deps.jobs.applyEmbeddingTransition(pendingTransition)
-          } else {
-            if (pendingTransition.cancelRunning) {
-              await deps.jobs?.cancelEmbeddingBackfill?.()
-            }
-            if (pendingTransition.triggerBackfill) {
-              void deps.jobs?.enqueueBackfill({ rescanOnConflict: true })
-            }
-          }
-        }
+      }
+
+      if (body.dream !== undefined) {
+        await updateDreamConfig(deps.db, body.dream, { markConfiguredByUser: true })
+      } else if (
+        chatNewlyEnabled &&
+        (await shouldAutoEnableDream(deps.db, hadPreviousChatConfig))
+      ) {
+        // 首次启用对话模型且用户未手工配置过定时整理时，联动默认开启增量整理（24h）
+        await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
+      }
+
+      if (triggerBackfill) {
+        void deps.jobs?.enqueueBackfill()
       }
 
       return c.json(await buildModelsSettings(deps, localeOf(c)), 200)
@@ -369,46 +361,16 @@ export function settingsRoutes(deps: Deps) {
       return c.body(null, 204)
     })
     .openapi(backfillRoute, async (c) => {
-      const definitelyRunning = deps.jobs?.isEmbeddingBackfillDefinitelyRunning
-        ? deps.jobs.isEmbeddingBackfillDefinitelyRunning()
-        : Boolean(deps.jobs?.getEmbeddingBackfillState?.().running)
-      if (definitelyRunning) {
-        return c.json({ queued: 0, status: 'already_running' as const }, 200)
-      }
-      const catalog = await loadModelCatalog(deps.db, localeOf(c))
-      const embeddingModel = summarizeModelSlot(catalog, 'embedding')
-      if (!embeddingModel?.enabled) {
+      const coverage = await getEmbeddingCoverage(deps.db, deps.masterKey)
+      if (!coverage.model) {
         return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
       }
-      const pending = await countPendingBackfillEmbeddings(deps.db, embeddingModel.model)
-      if (pending === 0) {
-        return c.json({ queued: 0, status: 'up_to_date' as const }, 200)
+      const missing = await countMissingEmbeddings(deps.db, coverage.model)
+      if (missing === 0) {
+        return c.json({ queued: 0 }, 200)
       }
-      if (deps.jobs?.enqueueBackfillWithStatus) {
-        const result = await deps.jobs.enqueueBackfillWithStatus({
-          total: pending,
-          model: embeddingModel.model,
-        })
-        if (result === 'failed') {
-          return c.json({ error: t(localeOf(c), 'settings.backfillStartFailed') }, 503)
-        }
-        return c.json(
-          result === 'already_running'
-            ? { queued: 0, status: 'already_running' as const }
-            : { queued: pending, status: 'queued' as const },
-          200,
-        )
-      }
-      const enqueued = await deps.jobs?.enqueueBackfill({
-        total: pending,
-        model: embeddingModel.model,
-      })
-      return c.json(
-        enqueued === false
-          ? { queued: 0, status: 'already_running' as const }
-          : { queued: pending, status: 'queued' as const },
-        200,
-      )
+      const enqueued = await deps.jobs?.enqueueBackfill({ total: missing, model: coverage.model })
+      return c.json({ queued: enqueued === false ? 0 : missing }, 200)
     })
     .openapi(cancelBackfillRoute, async (c) => {
       const cancelled = (await deps.jobs?.cancelEmbeddingBackfill?.()) ?? false

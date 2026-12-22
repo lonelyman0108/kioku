@@ -181,7 +181,7 @@ export async function resolveEmbeddingPurgePlan(params: {
   if (kind === 'enabled') {
     return {
       action: 'purge',
-      keepModel: null,
+      keepModel: params.nextEmbedding!.model,
       triggerBackfill: true,
       reason: 'enabled',
     }

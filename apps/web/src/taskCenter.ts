@@ -334,17 +334,10 @@ function summarizeBackfillRun(run: EmbeddingBackfillRunSummary): string {
       ? t('taskCenter.backfill.cancelledWithUpdated', { count: run.updated })
       : t('taskCenter.dream.cancelled')
   }
-  const deferred = run.deferred ?? 0
   if (run.updated > 0) {
-    const base = run.model
+    return run.model
       ? t('taskCenter.backfill.updatedWithModel', { count: run.updated, model: run.model })
       : t('taskCenter.backfill.updated', { count: run.updated })
-    return deferred > 0
-      ? `${base} · ${t('taskCenter.backfill.deferred', { count: deferred })}`
-      : base
-  }
-  if (deferred > 0) {
-    return t('taskCenter.backfill.deferred', { count: deferred })
   }
   return t('taskCenter.backfill.upToDate')
 }
@@ -465,9 +458,6 @@ export function mergeTaskHistory(
       processed: embeddingBackfill.lastUpdatedCount,
       total: embeddingBackfill.lastUpdatedCount,
       updated: embeddingBackfill.lastUpdatedCount,
-      ...(embeddingBackfill.lastDeferredCount
-        ? { deferred: embeddingBackfill.lastDeferredCount }
-        : {}),
       model: embeddingBackfill.model,
       error: embeddingBackfill.lastError,
       startedAt: embeddingBackfill.lastFinishedAt,

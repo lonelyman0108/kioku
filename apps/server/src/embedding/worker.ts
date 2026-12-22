@@ -1,17 +1,13 @@
-import {
-  hasEpisodeSignals,
-  type EmbeddingCoverage,
-  type ModelCallTriggerSource,
-} from '@kioku/contracts'
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import type { EmbeddingCoverage, ModelCallTriggerSource } from '@kioku/contracts'
+import { and, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
-import { withTx, type Db } from '../db/client'
+import type { Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { getEnvDefaultLocale, loadInstanceLocale } from '../i18n'
 import { embedTexts, ModelClientError } from '../models/client'
-import { loadResolvedModelForSlot, MODEL_CATALOG_LOCK_KEY, normalizeBaseUrl } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import {
   buildEmbeddingText,
   type EmbeddableEntry,
@@ -60,26 +56,6 @@ export interface EmbedCallMeta {
   purpose?: 'embed_entry' | 'embed_backfill' | undefined
   triggerSource?: ModelCallTriggerSource | undefined
   jobId?: string | undefined
-  onStaleSkipped?: ((entryIds: readonly string[]) => Promise<void> | void) | undefined
-  onChunkCommitted?:
-    ((writtenCount: number, writtenEntryIds: readonly string[]) => void) | undefined
-}
-
-export interface PurgeStaleExpectedEndpoint {
-  masterKey: MasterKey | null
-  model: string | null
-  baseUrl?: string | null | undefined
-}
-
-function isRowStillEmbeddable(
-  row: Pick<typeof entries.$inferSelect, 'deletedAt' | 'kind' | 'validTo' | 'disclosure'>,
-  now: Date,
-): boolean {
-  if (row.deletedAt !== null) return false
-  if (row.kind === 'entry') return true
-  if (row.kind !== 'episode') return false
-  if (row.validTo !== null && row.validTo <= now) return false
-  return hasEpisodeSignals(row.disclosure)
 }
 
 export async function getEmbeddingCoverage(
@@ -190,7 +166,6 @@ export async function embedEntryIds(
   onProgress?.({ processed: 0, total: pending.length, model: conn.model })
 
   let updated = 0
-  let processed = 0
 
   const buildEmbedOptions = (items: readonly PendingEmbedItem[]) => ({
     maxRetries: 1,
@@ -210,121 +185,30 @@ export async function embedEntryIds(
     vectors: readonly number[][],
   ): Promise<void> => {
     // 嵌入 HTTP 请求在途期间若收到中止信号，丢弃本批尚未落库的向量结果
-    if (signal?.aborted || !items.length) return
-    // 在短事务内按词条主键升序加锁复核当前模型绑定、词条存活状态与内容哈希，拦截乱序旧响应覆盖新内容或写回已删/失活词条
-    const ordered = items
-      .map((item, idx) => ({ item, vector: vectors[idx]! }))
-      .sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))
-    const orderedIds = ordered.map((entry) => entry.item.id)
-
-    const expectedBaseUrl = normalizeBaseUrl(conn.baseUrl)
-    const { written, writtenIds, driftedIds } = await withTx(db, async (tx, now) => {
-      // 写回前先持模型目录共享事务咨询锁至提交，与保存配置和清库排他锁互斥，消除配置复核与落库间竞态
-      await tx.execute(
-        sql`select pg_advisory_xact_lock_shared(hashtext(${MODEL_CATALOG_LOCK_KEY}))`,
-      )
-      const activeConn = await loadResolvedModelForSlot(
-        tx,
-        masterKey,
-        'embedding',
-        null,
-        locale,
-      ).catch(() => null)
-      if (
-        !activeConn ||
-        activeConn.model !== conn.model ||
-        normalizeBaseUrl(activeConn.baseUrl) !== expectedBaseUrl
-      ) {
-        // 若仍有生效的嵌入模型绑定，通知调用方按新配置重入队，避免兼容切端点（未触发全库清库）丢弃响应后漏嵌
-        return {
-          written: 0,
-          writtenIds: [] as string[],
-          driftedIds: activeConn ? orderedIds : ([] as string[]),
-        }
-      }
-
-      // 使用 SKIP LOCKED 避免与合并反链重定向、结构清理等写事务产生跨行锁顺序循环等待
-      const lockedRows = await tx
-        .select()
-        .from(entries)
-        .where(inArray(entries.id, orderedIds))
-        .orderBy(asc(entries.id))
-        .for('update', { skipLocked: true })
-      const lockedById = new Map(lockedRows.map((row) => [row.id, row]))
-
-      const upsertRows: {
-        entryId: string
-        model: string
-        contentHash: string
-        embedding: number[]
-        updatedAt: Date
-      }[] = []
-      const drifted: string[] = []
-      const unacquiredIds: string[] = []
-
-      for (const { item, vector } of ordered) {
-        const latest = lockedById.get(item.id)
-        if (!latest) {
-          unacquiredIds.push(item.id)
-          continue
-        }
-        if (!isRowStillEmbeddable(latest, now)) continue
-        const latestText = buildEmbeddingText(latest)
-        if (!latestText) continue
-        const latestHash = embeddingContentHash(latestText)
-        if (latestHash !== item.hash) {
-          drifted.push(item.id)
-          continue
-        }
-        upsertRows.push({
-          entryId: item.id,
-          model: conn.model,
-          contentHash: item.hash,
-          embedding: vector,
-          updatedAt: now,
-        })
-      }
-
-      // 未获锁的词条若仍存活（说明正被其他写事务持有行锁），交由调用方延迟重试而非永久漏嵌
-      if (unacquiredIds.length > 0) {
-        const aliveLocked = await tx
-          .select({ id: entries.id })
-          .from(entries)
-          .where(and(inArray(entries.id, unacquiredIds), isNull(entries.deletedAt)))
-        for (const row of aliveLocked) {
-          drifted.push(row.id)
-        }
-      }
-
-      if (upsertRows.length > 0) {
-        await tx
-          .insert(entryEmbeddings)
-          .values(upsertRows)
-          .onConflictDoUpdate({
-            target: [entryEmbeddings.entryId, entryEmbeddings.model],
-            set: {
-              contentHash: sql`excluded.content_hash`,
-              embedding: sql`excluded.embedding`,
-              updatedAt: sql`excluded.updated_at`,
-            },
-          })
-      }
-      return {
-        written: upsertRows.length,
-        writtenIds: upsertRows.map((r) => r.entryId),
-        driftedIds: drifted,
-      }
-    })
-
-    updated += written
-    processed += items.length
-    if (written > 0) {
-      callMeta?.onChunkCommitted?.(written, writtenIds)
-    }
-    onProgress?.({ processed, total: pending.length, model: conn.model })
-    if (driftedIds.length > 0 && !signal?.aborted) {
-      await callMeta?.onStaleSkipped?.(driftedIds)
-    }
+    if (signal?.aborted) return
+    // 按主键顺序执行单条批量多行 UPSERT，减少写库往返并避免并发交叉加锁死锁
+    const upsertRows = items
+      .map((item, idx) => ({
+        entryId: item.id,
+        model: conn.model,
+        contentHash: item.hash,
+        embedding: vectors[idx]!,
+        updatedAt: sql`now()`,
+      }))
+      .sort((a, b) => (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0))
+    await db
+      .insert(entryEmbeddings)
+      .values(upsertRows)
+      .onConflictDoUpdate({
+        target: [entryEmbeddings.entryId, entryEmbeddings.model],
+        set: {
+          contentHash: sql`excluded.content_hash`,
+          embedding: sql`excluded.embedding`,
+          updatedAt: sql`now()`,
+        },
+      })
+    updated += items.length
+    onProgress?.({ processed: updated, total: pending.length, model: conn.model })
   }
 
   // 遇到输入超限/请求体被拒时二分拆批隔离毒丸，单条可缩短时回退 2,500 字截断并保留原始哈希防重复重试；无法缩短或降级后仍失败则原样抛出，避免吞掉上游配置错误
@@ -377,40 +261,13 @@ export async function embedEntryIds(
   return updated
 }
 
-// 切换模型或金丝雀校验失败时在模型目录排他咨询锁下清理旧向量，避免与在途写回或并发保存交错
-export async function purgeStaleEmbeddings(
-  db: Db,
-  keepModel: string | null,
-  expectedEndpoint?: PurgeStaleExpectedEndpoint,
-): Promise<number> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${MODEL_CATALOG_LOCK_KEY}))`)
-    if (expectedEndpoint) {
-      const current = await loadResolvedModelForSlot(
-        tx,
-        expectedEndpoint.masterKey,
-        'embedding',
-        null,
-      ).catch(() => null)
-      const currentModel = current?.model ?? null
-      const currentBaseUrl = current ? normalizeBaseUrl(current.baseUrl) : null
-      const expectedBaseUrl =
-        expectedEndpoint.baseUrl !== undefined && expectedEndpoint.baseUrl !== null
-          ? normalizeBaseUrl(expectedEndpoint.baseUrl)
-          : null
-      if (
-        currentModel !== expectedEndpoint.model ||
-        (expectedEndpoint.baseUrl !== undefined && currentBaseUrl !== expectedBaseUrl)
-      ) {
-        return 0
-      }
-    }
-    const deleted = keepModel
-      ? await tx
-          .delete(entryEmbeddings)
-          .where(ne(entryEmbeddings.model, keepModel))
-          .returning({ entryId: entryEmbeddings.entryId })
-      : await tx.delete(entryEmbeddings).returning({ entryId: entryEmbeddings.entryId })
-    return deleted.length
-  })
+// 切换模型时清理旧模型向量，再通过补齐任务重新生成
+export async function purgeStaleEmbeddings(db: Db, keepModel: string | null): Promise<number> {
+  const deleted = keepModel
+    ? await db
+        .delete(entryEmbeddings)
+        .where(ne(entryEmbeddings.model, keepModel))
+        .returning({ entryId: entryEmbeddings.entryId })
+    : await db.delete(entryEmbeddings).returning({ entryId: entryEmbeddings.entryId })
+  return deleted.length
 }

@@ -78,7 +78,6 @@ export const zhTWCommonHelpersMessages = {
   'taskCenter.backfill.cancelledWithUpdated': '已取消 · 已更新 {count} 條索引',
   'taskCenter.backfill.updatedWithModel': '更新 {count} 條索引 · {model}',
   'taskCenter.backfill.updated': '更新 {count} 條索引',
-  'taskCenter.backfill.deferred': '{count} 條已排入延遲重試',
   'taskCenter.backfill.upToDate': '索引已是最新狀態',
 
   'markdown.wikiLinkTitle': '{title}（{shortId}）',

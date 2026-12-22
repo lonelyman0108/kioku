@@ -174,7 +174,6 @@ export const zhCNApiMessages = {
 
   'settings.providerIdRequired': '复用已保存密钥时须指定渠道标识',
   'settings.embeddingNotConfigured': '尚未配置或启用嵌入模型',
-  'settings.backfillStartFailed': '向量补齐任务入队失败',
 
   'models.masterKeyRequiredSave': '尚未配置 KIOKU_MASTER_KEY，无法加密保存模型 API Key',
   'models.masterKeyRequiredRead': '缺少 KIOKU_MASTER_KEY，无法解密模型 API Key',

@@ -4,8 +4,6 @@ export const enAgentMcpMessages = {
   'agent.mcp.getUnsupported': 'GET subscriptions are not supported',
   'agent.mcp.internalError': 'Internal server error; please try again later',
   'agent.mcp.searchEmpty': 'No relevant memories found.',
-  'agent.mcp.search.includeEpisodesHint':
-    'Tip: recent session summaries are excluded by default; pass `include_episodes: true` to include them.',
   'agent.mcp.searchHybridLimitExceeded':
     'limit cannot exceed {max} in hybrid mode (use mode: "exact" for larger pages)',
   'agent.mcp.deleted': 'Moved {id} to trash.',
@@ -15,8 +13,6 @@ export const enAgentMcpMessages = {
   'agent.mcp.deletedBacklinksMore': '- {count} more omitted; search by short ID to locate them',
 
   'agent.mcp.exact.empty': 'No exact literal matches found for "{query}" (0 total).',
-  'agent.mcp.exact.sceneFilterHint':
-    'Tip: no matches under the current scope filter; retry without env, realm, project, or runtime filters.',
   'agent.mcp.exact.hybridFallbackHint':
     'Tip: no exact literal match found; for semantic or topic search, use the default mode: "hybrid".',
   'agent.mcp.exact.outOfRange':
@@ -163,15 +159,13 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.search.offset':
     'Pagination offset, effective only in mode="exact" (default 0, max 5000)',
   'agent.mcp.tool.search.env':
-    'Environment filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching env tags), e.g. mac, win, linux',
+    'Environment filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode), e.g. mac, win, linux',
   'agent.mcp.tool.search.realm':
-    'Realm filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching realm tags; never widens access key authorization)',
+    'Realm filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode; never widens access key authorization)',
   'agent.mcp.tool.search.project':
-    'Project filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching project tags)',
+    'Project filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
   'agent.mcp.tool.search.runtime':
-    'Client filter/focus (temporary ranking focus in hybrid mode; strict tag filter in exact mode, excluding entries without matching client tags)',
-  'agent.mcp.tool.search.includeEpisodes':
-    'Include active unexpired recent session summaries (default false; in hybrid mode uses an isolated full-text channel for reference only, in exact mode includes both formal memories and active summaries)',
+    'Client filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
 
   'agent.mcp.tool.get.desc':
     'Read memory content, summary, update time, and linked neighbors by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',

@@ -151,7 +151,6 @@ export interface ParsedDreamProposal {
   proposedPatch?: ProposedSectionPatch | null | undefined
   secretWarnings?: DreamSecretWarning[] | null | undefined
   actionDiscriminator?: string | undefined
-  sourceRefs?: { id: string; version: number }[] | undefined
   priority?: number | undefined
   reason: string
 }
@@ -762,7 +761,6 @@ export function evaluateDreamResponse(
     let proposedBootMode: BootMode | null = null
     let proposedRealms: string[] | null = asNonEmptyStringArray(rec.realms)
     let actionDiscriminator: string | undefined
-    let sourceRefs: { id: string; version: number }[] | undefined
 
     if (kind === 'distill_episode') {
       if (!resolved.every((r) => r.kind === 'episode') || !proposedContent) continue
@@ -832,23 +830,29 @@ export function evaluateDreamResponse(
         const sourceItem = catalog.get(sourceSid)
         if (!sourceItem || sourceItem.shortId === resolved[0]!.shortId) continue
         if (!canFlowRealmInto(resolved[0]!.realms, sourceItem.realms)) continue
-        actionDiscriminator = `from:${sourceSid}:v${sourceItem.version}`
-        sourceRefs = [{ id: sourceItem.id, version: sourceItem.version }]
+        actionDiscriminator = `from:${sourceSid}`
       } else if (normalizedChangedShortIds) {
         if (!normalizedChangedShortIds.has(resolved[0]!.shortId)) {
           // 目标为邻居且省略 source_short_id 时 fail-closed：批次内全部变更项的场域均须合法流入目标
-          const allChangedCanFlow = [...normalizedChangedShortIds].every((sid) => {
-            const item = catalog.get(sid)
-            return Boolean(item && canFlowRealmInto(resolved[0]!.realms, item.realms))
-          })
+          let allChangedCanFlow = true
+          for (const changedSid of normalizedChangedShortIds) {
+            const changedItem = catalog.get(changedSid)
+            if (!changedItem || !canFlowRealmInto(resolved[0]!.realms, changedItem.realms)) {
+              allChangedCanFlow = false
+              break
+            }
+          }
           if (!allChangedCanFlow) continue
         } else {
           // 目标在变更批次内且省略 source_short_id 时 fail-closed：同批与邻居中不得混入无法流入目标的更窄或异场域记忆
-          const allCatalogCanFlow = [...catalog.values()].every(
-            (other) =>
-              other.shortId === resolved[0]!.shortId ||
-              canFlowRealmInto(resolved[0]!.realms, other.realms),
-          )
+          let allCatalogCanFlow = true
+          for (const otherItem of catalog.values()) {
+            if (otherItem.shortId === resolved[0]!.shortId) continue
+            if (!canFlowRealmInto(resolved[0]!.realms, otherItem.realms)) {
+              allCatalogCanFlow = false
+              break
+            }
+          }
           if (!allCatalogCanFlow) continue
         }
       }
@@ -910,7 +914,6 @@ export function evaluateDreamResponse(
       proposedBootMode,
       secretWarnings: secretWarnings.length ? secretWarnings : null,
       ...(actionDiscriminator ? { actionDiscriminator } : {}),
-      ...(sourceRefs ? { sourceRefs } : {}),
       reason,
     })
   }
