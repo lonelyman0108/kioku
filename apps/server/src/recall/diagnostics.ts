@@ -36,6 +36,7 @@ export interface RecallStageDiagnostics {
   limit: number
   perPathLimit: number
   bm25HitCount: number
+  bm25TotalMatched: number
   bm25Truncated: boolean
   vectorHitCount: number
   intersectionCount: number
@@ -72,6 +73,7 @@ export interface BuildRecallDiagnosticsInput {
   linkMinScore: number
   limit: number
   perPathLimit: number
+  bm25TotalMatched: number
   bm25RankById: ReadonlyMap<string, number>
   vectorRankById: ReadonlyMap<string, number>
   breakdowns: ReadonlyMap<string, CandidateScoreBreakdown>
@@ -79,7 +81,7 @@ export interface BuildRecallDiagnosticsInput {
   linkSeedShortIds: readonly string[]
   scored: ReadonlyMap<string, RecallCandidate>
   qualifiedViaLink: ReadonlySet<string>
-  finalEntryResults: readonly RecallCandidate[]
+  finalResults: readonly RecallCandidate[]
 }
 
 // 组装召回全链路分阶段排名诊断：输出 BM25/向量原始排名、双路交集、对称补算及入选/淘汰原因
@@ -87,8 +89,13 @@ export function buildRecallStageDiagnostics(
   input: BuildRecallDiagnosticsInput,
 ): RecallStageDiagnostics {
   const finalRankById = new Map<string, number>()
-  for (let i = 0; i < input.finalEntryResults.length; i++) {
-    finalRankById.set(input.finalEntryResults[i]!.entryId, i + 1)
+  let finalEntryCount = 0
+  for (let i = 0; i < input.finalResults.length; i++) {
+    const item = input.finalResults[i]!
+    if (item.kind === 'entry') {
+      finalRankById.set(item.entryId, i + 1)
+      finalEntryCount++
+    }
   }
 
   let intersectionCount = 0
@@ -110,13 +117,15 @@ export function buildRecallStageDiagnostics(
 
     const linkScore = input.linkScoreById.get(entryId) ?? null
     const finalRank = finalRankById.get(entryId) ?? null
-    const preLinkScore = bd?.preLinkScore ?? 0
     const passedThreshold =
       cand.score >= input.effectiveMinScore || input.qualifiedViaLink.has(entryId)
 
     let outcome: RecallCandidateOutcome
     if (finalRank !== null) {
-      outcome = preLinkScore >= input.effectiveMinScore ? 'included_direct' : 'included_link'
+      outcome =
+        bd !== undefined && bd.preLinkScore >= input.effectiveMinScore
+          ? 'included_direct'
+          : 'included_link'
     } else if (passedThreshold) {
       outcome = 'excluded_limit_cutoff'
     } else {
@@ -153,6 +162,8 @@ export function buildRecallStageDiagnostics(
     return b.finalScore - a.finalScore || a.shortId.localeCompare(b.shortId)
   })
 
+  const bm25TotalMatched = Math.max(input.bm25RankById.size, input.bm25TotalMatched)
+
   return {
     query: input.query,
     terms: [...input.terms],
@@ -164,14 +175,15 @@ export function buildRecallStageDiagnostics(
     limit: input.limit,
     perPathLimit: input.perPathLimit,
     bm25HitCount: input.bm25RankById.size,
-    bm25Truncated: input.bm25RankById.size >= input.perPathLimit,
+    bm25TotalMatched,
+    bm25Truncated: bm25TotalMatched > input.perPathLimit,
     vectorHitCount: input.vectorRankById.size,
     intersectionCount,
     ftsOnlyBackfillCount,
     vecOnlyBackfillCount,
     linkSeedShortIds: [...input.linkSeedShortIds],
     linkNeighborCount: input.linkScoreById.size,
-    finalEntryCount: input.finalEntryResults.length,
+    finalEntryCount,
     candidates,
   }
 }

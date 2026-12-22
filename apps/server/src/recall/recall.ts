@@ -403,6 +403,7 @@ async function runFulltextWithDbClock(
     score: string
     scale: string
     avgdl: string
+    matched_count: number | string
     idf_map: Record<string, unknown> | string | null
   }>(sql`
     with cand as (
@@ -445,6 +446,7 @@ async function runFulltextWithDbClock(
       select
         greatest(nullif((select avg(dl) from cand), 0), 1)::float8 as avgdl,
         (select max(w) from idf)::float8 as scale,
+        (select count(*)::int from cand) as matched_count,
         (select jsonb_object_agg(lexeme, w) from idf) as idf_map
     )
     select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
@@ -453,11 +455,12 @@ async function runFulltextWithDbClock(
       sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / stats.avgdl))) as score,
       stats.scale,
       stats.avgdl,
+      stats.matched_count,
       (select idf_map from stats) as idf_map
     from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme cross join stats
     group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
       c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
-      c.char_count, stats.scale, stats.avgdl
+      c.char_count, stats.scale, stats.avgdl, stats.matched_count
     order by score desc, c.is_pinned desc, c.short_id asc
     limit ${PER_PATH_LIMIT}`)
 
@@ -540,8 +543,9 @@ export async function recallEntries(
     }
 
     let vectorHitCount = 0
-    const vectorRankById = new Map<string, number>()
-    const bm25RankById = new Map<string, number>()
+    const diagEnabled = Boolean(options.onDiagnose)
+    const vectorRankById = diagEnabled ? new Map<string, number>() : null
+    const bm25RankById = diagEnabled ? new Map<string, number>() : null
     const vectorLiteral = semantic ? `[${semantic.vector.join(',')}]` : null
     if (semantic && vectorLiteral) {
       await executor.execute(sql.raw(`set local hnsw.ef_search = ${HNSW_EF_SEARCH}`))
@@ -574,7 +578,7 @@ export async function recallEntries(
       vectorHitCount = vecRows.length
       for (let i = 0; i < vecRows.length; i++) {
         const r = vecRows[i]!
-        vectorRankById.set(r.entryId, i + 1)
+        vectorRankById?.set(r.entryId, i + 1)
         const acc = upsert({
           entryId: r.entryId,
           shortId: r.shortId,
@@ -599,7 +603,7 @@ export async function recallEntries(
 
     for (let i = 0; i < bm25.hits.length; i++) {
       const item = bm25.hits[i]!
-      bm25RankById.set(item.row.entryId, i + 1)
+      bm25RankById?.set(item.row.entryId, i + 1)
       const acc = upsert(item.row)
       acc.fulltext = item.fulltext
       acc.via.add('fulltext')
@@ -613,7 +617,7 @@ export async function recallEntries(
       effectiveMinScore,
       Math.max(DEFAULT_MIN_SCORE, Number((effectiveMinScore * LINK_DECAY).toFixed(4))),
     )
-    // 1) 对仅由全文路径命中的候选补算真实余弦；2) 当 BM25 触发 Top-32 截断时，对仅由向量路径命中的候选复用同一份完整语料统计量补算精确 BM25F
+    // 1) 对仅由全文路径命中的候选补算真实余弦；2) 当 BM25 真实匹配数超过 Top-32 时，对仅由向量路径命中的候选复用完整语料统计量补算精确 BM25F
     const embeddedFtsOnly = new Set<string>()
     const vecOnlyBackfilledFulltext = new Set<string>()
     if (useAdaptiveHybrid && semantic && vectorLiteral) {
@@ -644,7 +648,7 @@ export async function recallEntries(
         }
       }
 
-      if (bm25.hits.length >= PER_PATH_LIMIT && bm25.stats) {
+      if (bm25.stats && bm25.stats.matchedCount > PER_PATH_LIMIT) {
         const vecOnlyIds = [...hits.values()]
           .filter((h) => h.via.has('semantic') && !h.via.has('fulltext'))
           .map((h) => h.row.entryId)
@@ -667,7 +671,7 @@ export async function recallEntries(
     }
 
     const scored = new Map<string, RecallCandidate>()
-    const breakdowns = options.onDiagnose ? new Map<string, CandidateScoreBreakdown>() : null
+    const breakdowns = diagEnabled ? new Map<string, CandidateScoreBreakdown>() : null
 
     for (const h of hits.values()) {
       const useHybridForHit =
@@ -748,15 +752,17 @@ export async function recallEntries(
     )
 
     const qualifiedViaLink = new Set<string>()
-    const linkScoreById = new Map<string, number>()
-    const linkSeedShortIds: string[] = []
+    const linkScoreById = diagEnabled ? new Map<string, number>() : null
+    const linkSeedShortIds = diagEnabled ? ([] as string[]) : null
     // 一跳双向双链扩散：取过阈值的最高 K 条种子扩展邻居
     if (options.includeLinks !== false) {
       const seeds = baseSorted
         .filter((c) => c.score >= effectiveMinScore)
         .slice(0, LINK_SEED_LIMIT)
         .map((c) => ({ entryId: c.entryId, shortId: c.shortId, score: c.score }))
-      for (const s of seeds) linkSeedShortIds.push(s.shortId)
+      if (linkSeedShortIds) {
+        for (const s of seeds) linkSeedShortIds.push(s.shortId)
+      }
 
       if (seeds.length) {
         const neighbors = await expandOneHopNeighbors(
@@ -768,7 +774,9 @@ export async function recallEntries(
         )
         for (const n of neighbors) {
           const linkScore = Number(n.score.toFixed(4))
-          linkScoreById.set(n.entryId, Math.max(linkScoreById.get(n.entryId) ?? 0, linkScore))
+          if (linkScoreById) {
+            linkScoreById.set(n.entryId, Math.max(linkScoreById.get(n.entryId) ?? 0, linkScore))
+          }
           if (linkScore >= linkMinScore) {
             qualifiedViaLink.add(n.entryId)
           }
@@ -826,7 +834,17 @@ export async function recallEntries(
       )
       .slice(0, limit)
 
-    if (options.onDiagnose && breakdowns) {
+    const emitDiagnostics = (finalResults: readonly RecallCandidate[]) => {
+      if (
+        !options.onDiagnose ||
+        !bm25RankById ||
+        !vectorRankById ||
+        !breakdowns ||
+        !linkScoreById ||
+        !linkSeedShortIds
+      ) {
+        return
+      }
       options.onDiagnose(
         buildRecallStageDiagnostics({
           query,
@@ -838,6 +856,7 @@ export async function recallEntries(
           linkMinScore,
           limit,
           perPathLimit: PER_PATH_LIMIT,
+          bm25TotalMatched: bm25.stats?.matchedCount ?? bm25.hits.length,
           bm25RankById,
           vectorRankById,
           breakdowns,
@@ -845,12 +864,13 @@ export async function recallEntries(
           linkSeedShortIds,
           scored,
           qualifiedViaLink,
-          finalEntryResults: entryResults,
+          finalResults,
         }),
       )
     }
 
     if (options.includeEpisodes !== true || !bm25.terms.length) {
+      emitDiagnostics(entryResults)
       return entryResults
     }
 
@@ -908,8 +928,11 @@ export async function recallEntries(
       )
       .slice(0, episodeCap)
 
-    if (!cappedEpisodes.length) return entryResults
-    return [...entryResults, ...cappedEpisodes]
+    if (!cappedEpisodes.length) {
+      emitDiagnostics(entryResults)
+      return entryResults
+    }
+    const mixedResults = [...entryResults, ...cappedEpisodes]
       .sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score
         const kindDiff = Number(a.kind === 'episode') - Number(b.kind === 'episode')
@@ -923,6 +946,8 @@ export async function recallEntries(
         return a.shortId.localeCompare(b.shortId)
       })
       .slice(0, limit)
+    emitDiagnostics(mixedResults)
+    return mixedResults
   }
 
   if (semantic) {

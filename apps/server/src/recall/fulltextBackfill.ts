@@ -10,21 +10,31 @@ export interface FulltextCorpusStats {
   idfByTerm: Record<string, number>
   avgdl: number
   scale: number
+  matchedCount: number
 }
 
 export function anyTermTsQuery(terms: readonly string[]): string {
   return terms.map((t) => `'${t.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`).join(' | ')
 }
 
-// 解析全文检索 SQL 返回的完整语料统计量（avgdl / scale / idf_map），供向量独有候选对称补算复用
+// 解析全文检索 SQL 返回的完整语料统计量（avgdl / scale / matched_count / idf_map），供向量独有候选对称补算复用
 export function parseFulltextCorpusStats(raw: {
   avgdl: string | number
   scale: string | number
+  matched_count: string | number
   idf_map: Record<string, unknown> | string | null
 }): FulltextCorpusStats | null {
   const avgdl = Number(raw.avgdl)
   const scale = Number(raw.scale)
-  if (!Number.isFinite(avgdl) || avgdl <= 0 || !Number.isFinite(scale) || scale <= 0) {
+  const matchedCount = Math.floor(Number(raw.matched_count))
+  if (
+    !Number.isFinite(avgdl) ||
+    avgdl <= 0 ||
+    !Number.isFinite(scale) ||
+    scale <= 0 ||
+    !Number.isFinite(matchedCount) ||
+    matchedCount <= 0
+  ) {
     return null
   }
   let parsedMap: Record<string, unknown> | null = null
@@ -49,7 +59,7 @@ export function parseFulltextCorpusStats(raw: {
   }
   const terms = Object.keys(idfByTerm)
   if (!terms.length) return null
-  return { terms, idfByTerm, avgdl, scale }
+  return { terms, idfByTerm, avgdl, scale, matchedCount }
 }
 
 // 对仅由向量路径命中的候选复用同一份完整语料统计量（N/df/avgdl/scale/terms）补算精确 BM25F

@@ -1010,6 +1010,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
       expect(diag).not.toBeNull()
       expect(diag!.bm25HitCount).toBe(32)
+      expect(diag!.bm25TotalMatched).toBe(36)
       expect(diag!.bm25Truncated).toBe(true)
       expect(diag!.vecOnlyBackfillCount).toBeGreaterThanOrEqual(2)
 
@@ -1042,6 +1043,50 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       })
       expect(advDiag!.baseScore).toBeGreaterThanOrEqual(0.15)
       expect(advDiag!.finalScore).toBeLessThan(0.22)
+
+      // 混入高分活跃摘要且 limit=1 时，摘要挤出正式词条后诊断必须如实标记正式词条为 excluded_limit_cutoff
+      const futureDate = new Date('2099-01-01T00:00:00.000Z')
+      await database.db.insert(entries).values({
+        shortId: 'm-ep7788',
+        kind: 'episode',
+        title: '星云网关超时排查现场摘要',
+        summary: null,
+        content: '星云网关超时排查确认是连接池枯竭。',
+        disclosure: null,
+        realms: ['work'],
+        envs: [],
+        projects: ['nebulapay'],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        validTo: futureDate,
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      let mixedDiag: RecallStageDiagnostics | null = null
+      const mixedHits = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        '星云网关超时排查',
+        {
+          focus: { envs: [], realms: ['work'], projects: ['nebulapay'], runtimes: [] },
+          includeLinks: false,
+          includeEpisodes: true,
+          limit: 1,
+          minScore: 0.22,
+          onDiagnose: (d) => {
+            mixedDiag = d
+          },
+        },
+      )
+      expect(mixedHits).toHaveLength(1)
+      expect(mixedHits[0]?.kind).toBe('episode')
+      expect(mixedDiag!.finalEntryCount).toBe(0)
+      expect(mixedDiag!.candidates.find((c) => c.shortId === target.entry.shortId)).toMatchObject({
+        finalRank: null,
+        outcome: 'excluded_limit_cutoff',
+      })
     } finally {
       fakeAi.setEmbedHandler(deterministicVector)
     }

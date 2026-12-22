@@ -35,6 +35,7 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
       parseFulltextCorpusStats({
         avgdl: '18.5',
         scale: '2.75',
+        matched_count: '35',
         idf_map: { gateway: 2.75, timeout: 1.9 },
       }),
     ).toEqual({
@@ -42,12 +43,14 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
       idfByTerm: { gateway: 2.75, timeout: 1.9 },
       avgdl: 18.5,
       scale: 2.75,
+      matchedCount: 35,
     })
 
     expect(
       parseFulltextCorpusStats({
         avgdl: 12,
         scale: 2.4,
+        matched_count: 32,
         idf_map: JSON.stringify({ alpha: 2.4, badZero: 0, badNaN: 'x' }),
       }),
     ).toEqual({
@@ -55,12 +58,24 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
       idfByTerm: { alpha: 2.4 },
       avgdl: 12,
       scale: 2.4,
+      matchedCount: 32,
     })
 
-    expect(parseFulltextCorpusStats({ avgdl: 0, scale: 2.4, idf_map: { a: 1 } })).toBeNull()
-    expect(parseFulltextCorpusStats({ avgdl: 10, scale: 0, idf_map: { a: 1 } })).toBeNull()
-    expect(parseFulltextCorpusStats({ avgdl: 10, scale: 2, idf_map: '{bad json' })).toBeNull()
-    expect(parseFulltextCorpusStats({ avgdl: 10, scale: 2, idf_map: {} })).toBeNull()
+    expect(
+      parseFulltextCorpusStats({ avgdl: 0, scale: 2.4, matched_count: 10, idf_map: { a: 1 } }),
+    ).toBeNull()
+    expect(
+      parseFulltextCorpusStats({ avgdl: 10, scale: 0, matched_count: 10, idf_map: { a: 1 } }),
+    ).toBeNull()
+    expect(
+      parseFulltextCorpusStats({ avgdl: 10, scale: 2, matched_count: 0, idf_map: { a: 1 } }),
+    ).toBeNull()
+    expect(
+      parseFulltextCorpusStats({ avgdl: 10, scale: 2, matched_count: 5, idf_map: '{bad json' }),
+    ).toBeNull()
+    expect(
+      parseFulltextCorpusStats({ avgdl: 10, scale: 2, matched_count: 5, idf_map: {} }),
+    ).toBeNull()
   })
 
   it('buildRecallStageDiagnostics 准确归类四类结果、交集、对称补算与弱语义场景封禁并输出可读报告', () => {
@@ -157,6 +172,7 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
       linkMinScore: 0.22,
       limit: 2,
       perPathLimit: 32,
+      bm25TotalMatched: 2,
       bm25RankById: new Map([
         ['e1', 1],
         ['e3', 2],
@@ -175,12 +191,13 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
         ['e4', cBlocked],
       ]),
       qualifiedViaLink: new Set(['e2']),
-      finalEntryResults: [cDirect, cLink],
+      finalResults: [cDirect, cLink],
     })
 
     expect(diag.intersectionCount).toBe(1)
     expect(diag.ftsOnlyBackfillCount).toBe(1)
     expect(diag.vecOnlyBackfillCount).toBe(1)
+    expect(diag.bm25TotalMatched).toBe(2)
     expect(diag.bm25Truncated).toBe(false)
     expect(diag.linkSeedShortIds).toEqual(['m-234aa2'])
 
@@ -201,5 +218,112 @@ describe('recall 分阶段排名诊断与完整语料统计解析', () => {
     expect(report).toContain('expected m-234dd2: outcome=excluded_below_min_score')
     expect(report).toContain('(blocked) [bf-fts]')
     expect(report).toContain('expected m-234zz9: missing_from_both_paths')
+  })
+
+  it('边界校验：零门槛纯双链归为 included_link，恰 32 条不误报截断，混入摘要挤出正式词条反映真实最终排名', () => {
+    const cDirect = makeCandidate({
+      entryId: 'e1',
+      shortId: 'm-234ea2',
+      title: '正式记忆',
+      score: 0.3829,
+      via: ['semantic'],
+    })
+    const cLinkOnly = makeCandidate({
+      entryId: 'e2',
+      shortId: 'm-234eb2',
+      title: '纯双链邻居',
+      score: 0.286,
+      via: ['link'],
+    })
+    const epTop = makeCandidate({
+      entryId: 'ep1',
+      shortId: 'm-234ep2',
+      kind: 'episode',
+      title: '高分摘要',
+      score: 0.7128,
+      via: ['fulltext'],
+    })
+    const breakdowns = new Map<string, CandidateScoreBreakdown>([
+      [
+        'e1',
+        {
+          entryId: 'e1',
+          shortId: 'm-234ea2',
+          title: '正式记忆',
+          semanticScore: 0.589,
+          fulltextScore: 0,
+          baseScore: 0.3829,
+          pinBoost: 0,
+          sceneDelta: 0,
+          sceneBoostBlocked: false,
+          preLinkScore: 0.3829,
+          backfilledCosine: false,
+          backfilledFulltext: false,
+        },
+      ],
+    ])
+
+    // 1. effectiveMinScore=0 下纯双链邻居（不在 breakdowns）仍归为 included_link；恰 32 条匹配不误报 bm25Truncated
+    const exact32RankMap = new Map(
+      Array.from({ length: 32 }, (_, idx) => [`row-${idx + 1}`, idx + 1]),
+    )
+    const zeroFloorDiag = buildRecallStageDiagnostics({
+      query: 'test',
+      terms: ['test'],
+      useSemantic: true,
+      degraded: false,
+      useAdaptiveHybrid: true,
+      effectiveMinScore: 0,
+      linkMinScore: 0,
+      limit: 5,
+      perPathLimit: 32,
+      bm25TotalMatched: 32,
+      bm25RankById: exact32RankMap,
+      vectorRankById: new Map([['e1', 1]]),
+      breakdowns,
+      linkScoreById: new Map([['e2', 0.286]]),
+      linkSeedShortIds: ['m-234ea2'],
+      scored: new Map([
+        ['e1', cDirect],
+        ['e2', cLinkOnly],
+      ]),
+      qualifiedViaLink: new Set(['e2']),
+      finalResults: [cDirect, cLinkOnly],
+    })
+    expect(zeroFloorDiag.bm25HitCount).toBe(32)
+    expect(zeroFloorDiag.bm25TotalMatched).toBe(32)
+    expect(zeroFloorDiag.bm25Truncated).toBe(false)
+    expect(formatRecallDiagnosticsReport(zeroFloorDiag)).not.toContain('(trunc)')
+    expect(zeroFloorDiag.candidates.find((c) => c.shortId === 'm-234eb2')?.outcome).toBe(
+      'included_link',
+    )
+
+    // 2. 混入摘要挤出正式词条（limit=1，最终仅返回摘要）：正式词条必须记为 excluded_limit_cutoff 且 finalRank=null
+    const episodeDisplaced = buildRecallStageDiagnostics({
+      query: 'test',
+      terms: ['test'],
+      useSemantic: true,
+      degraded: false,
+      useAdaptiveHybrid: true,
+      effectiveMinScore: 0.22,
+      linkMinScore: 0.22,
+      limit: 1,
+      perPathLimit: 32,
+      bm25TotalMatched: 33,
+      bm25RankById: exact32RankMap,
+      vectorRankById: new Map([['e1', 1]]),
+      breakdowns,
+      linkScoreById: new Map(),
+      linkSeedShortIds: ['m-234ea2'],
+      scored: new Map([['e1', cDirect]]),
+      qualifiedViaLink: new Set(),
+      finalResults: [epTop],
+    })
+    expect(episodeDisplaced.bm25Truncated).toBe(true)
+    expect(episodeDisplaced.finalEntryCount).toBe(0)
+    expect(episodeDisplaced.candidates.find((c) => c.shortId === 'm-234ea2')).toMatchObject({
+      finalRank: null,
+      outcome: 'excluded_limit_cutoff',
+    })
   })
 })
