@@ -41,6 +41,7 @@ export const zhTWOrganizeTasksMessages = {
   'organize.tasks.toastBackfillFailedWithError': '向量補齊失敗：{error}',
   'organize.tasks.toastBackfillFailed': '向量補齊失敗',
   'organize.tasks.toastBackfillDoneWithCount': '向量補齊完成，已更新 {count} 條索引',
+  'organize.tasks.toastBackfillAlreadyRunning': '向量補齊正在進行中',
   'organize.tasks.toastBackfillUpToDate': '向量索引已是最新狀態',
   'organize.tasks.toastNoCancelDream': '目前沒有可取消的整理任務',
   'organize.tasks.toastCancelDreamFailed': '取消整理失敗',

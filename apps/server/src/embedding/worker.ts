@@ -11,7 +11,7 @@ import { withTx, type Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { getEnvDefaultLocale, loadInstanceLocale } from '../i18n'
 import { embedTexts, ModelClientError } from '../models/client'
-import { loadResolvedModelForSlot } from '../models/store'
+import { loadResolvedModelForSlot, MODEL_CATALOG_LOCK_KEY, normalizeBaseUrl } from '../models/store'
 import {
   buildEmbeddingText,
   type EmbeddableEntry,
@@ -61,6 +61,13 @@ export interface EmbedCallMeta {
   triggerSource?: ModelCallTriggerSource | undefined
   jobId?: string | undefined
   onStaleSkipped?: ((entryIds: readonly string[]) => void) | undefined
+  onChunkCommitted?: ((writtenCount: number) => void) | undefined
+}
+
+export interface PurgeStaleExpectedEndpoint {
+  masterKey: MasterKey | null
+  model: string | null
+  baseUrl?: string | null | undefined
 }
 
 function isRowStillEmbeddable(
@@ -209,7 +216,12 @@ export async function embedEntryIds(
       .sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))
     const orderedIds = ordered.map((entry) => entry.item.id)
 
+    const expectedBaseUrl = normalizeBaseUrl(conn.baseUrl)
     const { written, driftedIds } = await withTx(db, async (tx, now) => {
+      // 写回前先持模型目录共享事务咨询锁至提交，与保存配置和清库排他锁互斥，消除配置复核与落库间竞态
+      await tx.execute(
+        sql`select pg_advisory_xact_lock_shared(hashtext(${MODEL_CATALOG_LOCK_KEY}))`,
+      )
       const activeConn = await loadResolvedModelForSlot(
         tx,
         masterKey,
@@ -217,16 +229,22 @@ export async function embedEntryIds(
         null,
         locale,
       ).catch(() => null)
-      if (!activeConn || activeConn.model !== conn.model) {
-        return { written: 0, driftedIds: [] as string[] }
+      if (
+        !activeConn ||
+        activeConn.model !== conn.model ||
+        normalizeBaseUrl(activeConn.baseUrl) !== expectedBaseUrl
+      ) {
+        // 若仍有生效的嵌入模型绑定，通知调用方按新配置重入队，避免兼容切端点（未触发全库清库）丢弃响应后漏嵌
+        return { written: 0, driftedIds: activeConn ? orderedIds : ([] as string[]) }
       }
 
+      // 使用 SKIP LOCKED 避免与合并反链重定向、结构清理等写事务产生跨行锁顺序循环等待
       const lockedRows = await tx
         .select()
         .from(entries)
         .where(inArray(entries.id, orderedIds))
         .orderBy(asc(entries.id))
-        .for('update')
+        .for('update', { skipLocked: true })
       const lockedById = new Map(lockedRows.map((row) => [row.id, row]))
 
       const upsertRows: {
@@ -237,10 +255,15 @@ export async function embedEntryIds(
         updatedAt: Date
       }[] = []
       const drifted: string[] = []
+      const unacquiredIds: string[] = []
 
       for (const { item, vector } of ordered) {
         const latest = lockedById.get(item.id)
-        if (!latest || !isRowStillEmbeddable(latest, now)) continue
+        if (!latest) {
+          unacquiredIds.push(item.id)
+          continue
+        }
+        if (!isRowStillEmbeddable(latest, now)) continue
         const latestText = buildEmbeddingText(latest)
         if (!latestText) continue
         const latestHash = embeddingContentHash(latestText)
@@ -255,6 +278,17 @@ export async function embedEntryIds(
           embedding: vector,
           updatedAt: now,
         })
+      }
+
+      // 未获锁的词条若仍存活（说明正被其他写事务持有行锁），交由调用方延迟重试而非永久漏嵌
+      if (unacquiredIds.length > 0) {
+        const aliveLocked = await tx
+          .select({ id: entries.id })
+          .from(entries)
+          .where(and(inArray(entries.id, unacquiredIds), isNull(entries.deletedAt)))
+        for (const row of aliveLocked) {
+          drifted.push(row.id)
+        }
       }
 
       if (upsertRows.length > 0) {
@@ -275,8 +309,11 @@ export async function embedEntryIds(
 
     updated += written
     processed += items.length
+    if (written > 0) {
+      callMeta?.onChunkCommitted?.(written)
+    }
     onProgress?.({ processed, total: pending.length, model: conn.model })
-    if (driftedIds.length > 0) {
+    if (driftedIds.length > 0 && !signal?.aborted) {
       callMeta?.onStaleSkipped?.(driftedIds)
     }
   }
@@ -331,13 +368,40 @@ export async function embedEntryIds(
   return updated
 }
 
-// 切换模型时清理旧模型向量，再通过补齐任务重新生成
-export async function purgeStaleEmbeddings(db: Db, keepModel: string | null): Promise<number> {
-  const deleted = keepModel
-    ? await db
-        .delete(entryEmbeddings)
-        .where(ne(entryEmbeddings.model, keepModel))
-        .returning({ entryId: entryEmbeddings.entryId })
-    : await db.delete(entryEmbeddings).returning({ entryId: entryEmbeddings.entryId })
-  return deleted.length
+// 切换模型或金丝雀校验失败时在模型目录排他咨询锁下清理旧向量，避免与在途写回或并发保存交错
+export async function purgeStaleEmbeddings(
+  db: Db,
+  keepModel: string | null,
+  expectedEndpoint?: PurgeStaleExpectedEndpoint,
+): Promise<number> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${MODEL_CATALOG_LOCK_KEY}))`)
+    if (expectedEndpoint) {
+      const current = await loadResolvedModelForSlot(
+        tx,
+        expectedEndpoint.masterKey,
+        'embedding',
+        null,
+      ).catch(() => null)
+      const currentModel = current?.model ?? null
+      const currentBaseUrl = current ? normalizeBaseUrl(current.baseUrl) : null
+      const expectedBaseUrl =
+        expectedEndpoint.baseUrl !== undefined && expectedEndpoint.baseUrl !== null
+          ? normalizeBaseUrl(expectedEndpoint.baseUrl)
+          : null
+      if (
+        currentModel !== expectedEndpoint.model ||
+        (expectedEndpoint.baseUrl !== undefined && currentBaseUrl !== expectedBaseUrl)
+      ) {
+        return 0
+      }
+    }
+    const deleted = keepModel
+      ? await tx
+          .delete(entryEmbeddings)
+          .where(ne(entryEmbeddings.model, keepModel))
+          .returning({ entryId: entryEmbeddings.entryId })
+      : await tx.delete(entryEmbeddings).returning({ entryId: entryEmbeddings.entryId })
+    return deleted.length
+  })
 }

@@ -527,11 +527,10 @@ async function startBackfill() {
   startingBackfill.value = true
   try {
     const res = await api.backfillEmbeddings()
+    const emptyKey =
+      res.status === 'already_running' ? 'toastBackfillAlreadyRunning' : 'toastBackfillUpToDate'
     toast.add({
-      title:
-        res.queued > 0
-          ? tt('toastBackfillStarted', { count: res.queued })
-          : tt('toastBackfillUpToDate'),
+      title: res.queued > 0 ? tt('toastBackfillStarted', { count: res.queued }) : tt(emptyKey),
       color: res.queued > 0 ? 'success' : 'neutral',
     })
     await Promise.all([

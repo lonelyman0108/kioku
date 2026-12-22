@@ -1,3 +1,6 @@
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import {
   CancelTaskResponse,
   ClearDreamQueueResponse,
@@ -930,6 +933,107 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
       ).json(),
     )
     expect(afterFixRes.queued).toBe(0)
+
+    // 补齐运行中收到 rescanOnConflict 请求（如并发导入新增词条）：当前轮结束后自动补跑一次覆盖新增词条
+    const gate: {
+      armed: boolean
+      onReached: (() => void) | null
+      release: (() => void) | null
+    } = { armed: true, onReached: null, release: null }
+    const barrierServer: Server = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          input?: unknown
+          model?: string
+        }
+        const inputs = Array.isArray(body.input)
+          ? body.input.map(String)
+          : [String(body.input ?? '')]
+        const finish = () => {
+          res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              model: body.model ?? 'rescan-embed',
+              data: inputs.map((_, index) => ({
+                object: 'embedding',
+                index,
+                embedding: new Array<number>(1024).fill(0.05),
+              })),
+            }),
+          )
+        }
+        if (gate.armed) {
+          gate.armed = false
+          const notify = gate.onReached
+          gate.onReached = null
+          gate.release = () => {
+            gate.release = null
+            finish()
+          }
+          notify?.()
+          return
+        }
+        finish()
+      })
+    })
+    await new Promise<void>((resolve) => barrierServer.listen(0, '127.0.0.1', () => resolve()))
+    const barrierBaseUrl = `http://127.0.0.1:${(barrierServer.address() as AddressInfo).port}/v1`
+    try {
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl: barrierBaseUrl,
+        model: 'rescan-embed',
+        apiKey: 'sk-test',
+        enabled: true,
+      })
+      const e2 = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '首轮待补齐词条', content: '用于占用首轮补齐任务窗口。' }),
+      )
+      const firstHit = new Promise<void>((resolve) => {
+        gate.onReached = resolve
+      })
+      expect(await jobs.enqueueBackfill({ total: 1, model: 'rescan-embed' })).toBe(true)
+      await firstHit
+
+      // 确认任务运行中手动校验直接返回 already_running，且并发后台 rescanOnConflict 返回 false 并记录重扫标记
+      const whileRunningRes = RebuildEmbeddingsResponse.parse(
+        await (
+          await app.request('/v1/console/settings/embedding/backfill', {
+            method: 'POST',
+            headers: consoleHeaders(cookie),
+          })
+        ).json(),
+      )
+      expect(whileRunningRes).toEqual({ queued: 0, status: 'already_running' })
+
+      const e3 = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '并发导入新增词条', content: '首轮扫描后新增，须由自动重扫补齐。' }),
+      )
+      expect(await jobs.enqueueBackfill({ rescanOnConflict: true })).toBe(false)
+
+      // 放行首轮补齐：首轮完成后自动触发重扫，把 e3 一并补齐
+      gate.release?.()
+      await waitFor(async () => {
+        const bf = jobs.getEmbeddingBackfillState?.()
+        if (!bf || bf.running) return false
+        const embRows = await database.db
+          .select({ entryId: entryEmbeddings.entryId })
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.model, 'rescan-embed'))
+        const ids = new Set(embRows.map((r) => r.entryId))
+        return ids.has(e2.entry.id) && ids.has(e3.entry.id)
+      })
+    } finally {
+      gate.release?.()
+      barrierServer.closeAllConnections()
+      await new Promise<void>((resolve, reject) => {
+        barrierServer.close((err) => (err ? reject(err) : resolve()))
+      })
+    }
   })
 
   it('定时探测在队列空闲时按需入队执行，且服务启动时经 findJobs 水合残留队列镜像', async () => {

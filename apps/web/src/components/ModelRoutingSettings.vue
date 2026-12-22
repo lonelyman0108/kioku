@@ -574,13 +574,18 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
   backfillBusy.value = action
   try {
     if (action === 'rebuild') {
-      const { queued } = await api.backfillEmbeddings()
+      const { queued, status } = await api.backfillEmbeddings()
+      const alreadyRunning = status === 'already_running'
       toast.add({
         title:
           queued > 0
             ? t('settings.models.routing.backfillQueued', { count: queued })
-            : t('settings.models.routing.backfillAllDone'),
-        color: 'success',
+            : t(
+                alreadyRunning
+                  ? 'settings.models.routing.backfillAlreadyRunning'
+                  : 'settings.models.routing.backfillAllDone',
+              ),
+        color: alreadyRunning ? 'neutral' : 'success',
       })
     } else if (!(await api.cancelEmbeddingBackfill()).cancelled) {
       toast.add({ title: t('settings.models.routing.backfillNothingToCancel'), color: 'neutral' })

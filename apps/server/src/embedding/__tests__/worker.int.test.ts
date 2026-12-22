@@ -5,7 +5,7 @@ import { serializeEpisodeSignals } from '@kioku/contracts'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Database } from '../../db/client'
+import { connect, type Database } from '../../db/client'
 import { entries, entryEmbeddings, settings } from '../../db/schema'
 import { writeEpisodeRecord } from '../../extraction/rollingEpisode'
 import { EntryService } from '../../memory/service'
@@ -872,7 +872,11 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         apiKey: 'sk-test',
         enabled: true,
       })
-      await purgeStaleEmbeddings(database.db, 'barrier-model-b')
+      await purgeStaleEmbeddings(database.db, 'barrier-model-b', {
+        masterKey,
+        model: 'barrier-model-b',
+        baseUrl,
+      })
       gate.release?.()
 
       expect(await slowSwitchPromise).toBe(0)
@@ -882,6 +886,174 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           .from(entryEmbeddings)
           .where(eq(entryEmbeddings.entryId, raceSwitched.entry.id)),
       ).toHaveLength(0)
+
+      // 场景五：同名模型切换至另一端点并重建向量后，旧端点慢响应不得覆盖新端点向量；过期保存的清库调用亦不得误删新向量
+      const altEndpointServer: Server = createServer((req, res) => {
+        const chunks: Buffer[] = []
+        req.on('data', (chunk: Buffer) => chunks.push(chunk))
+        req.on('end', () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            input?: unknown
+            model?: string
+          }
+          const inputs = Array.isArray(body.input)
+            ? body.input.map(String)
+            : [String(body.input ?? '')]
+          res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              model: body.model ?? 'shared-model',
+              data: inputs.map((text, index) => ({
+                object: 'embedding',
+                index,
+                embedding: deterministicVector(`endpoint-b-space ${text}`),
+              })),
+            }),
+          )
+        })
+      })
+      await new Promise<void>((resolve) =>
+        altEndpointServer.listen(0, '127.0.0.1', () => resolve()),
+      )
+      const altBaseUrl = `http://127.0.0.1:${(altEndpointServer.address() as AddressInfo).port}/v1`
+      try {
+        await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+          baseUrl,
+          model: 'shared-model',
+          apiKey: 'sk-test',
+          enabled: true,
+        })
+        const sameModelEntry = await entrySvc.create(
+          consoleScope,
+          entryInput({
+            title: '同名异端点词条',
+            content: '验证同名模型切换端点时的向量空间隔离。',
+          }),
+        )
+        const endpointGateReached = armGate()
+        const staleSkippedEndpoint: string[] = []
+        const slowEndpointAPromise = embedEntryIds(
+          database.db,
+          masterKey,
+          [sameModelEntry.entry.id],
+          undefined,
+          undefined,
+          { onStaleSkipped: (ids) => staleSkippedEndpoint.push(...ids) },
+        )
+        await endpointGateReached
+
+        await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+          baseUrl: altBaseUrl,
+          model: 'shared-model',
+          apiKey: 'sk-test',
+          enabled: true,
+        })
+        await purgeStaleEmbeddings(database.db, null, {
+          masterKey,
+          model: 'shared-model',
+          baseUrl: altBaseUrl,
+        })
+        expect(await embedEntryIds(database.db, masterKey, [sameModelEntry.entry.id])).toBe(1)
+
+        // 放行旧端点 A 的在途响应：因 baseUrl 已切换，必须丢弃保留端点 B 的向量，并通知调用方补齐缺失项
+        gate.release?.()
+        expect(await slowEndpointAPromise).toBe(0)
+        expect(staleSkippedEndpoint).toEqual([sameModelEntry.entry.id])
+
+        const [sameModelRow] = await database.db
+          .select()
+          .from(entries)
+          .where(eq(entries.id, sameModelEntry.entry.id))
+        const expectedBVec = deterministicVector(
+          `endpoint-b-space ${buildEmbeddingText(sameModelRow!)}`,
+        )
+        const [storedAfterEndpointSwitch] = await database.db
+          .select()
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.entryId, sameModelEntry.entry.id))
+        expectVectorCloseTo(storedAfterEndpointSwitch!.embedding, expectedBVec)
+
+        // 模拟过期保存的滞后清库请求（仍携带旧端点 A）：必须因配置不匹配跳过，绝不误删端点 B 向量
+        expect(
+          await purgeStaleEmbeddings(database.db, null, {
+            masterKey,
+            model: 'shared-model',
+            baseUrl,
+          }),
+        ).toBe(0)
+        expect(
+          await database.db
+            .select()
+            .from(entryEmbeddings)
+            .where(eq(entryEmbeddings.entryId, sameModelEntry.entry.id)),
+        ).toHaveLength(1)
+      } finally {
+        altEndpointServer.closeAllConnections()
+        await new Promise<void>((resolve, reject) => {
+          altEndpointServer.close((err) => (err ? reject(err) : resolve()))
+        })
+      }
+
+      // 场景六：另一事务持有某词条行锁时，批量写回经 SKIP LOCKED 非阻塞跳过被锁词条、写入其余词条并回调延迟重试
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl,
+        model: 'barrier-model-lock',
+        apiKey: 'sk-test',
+        enabled: true,
+      })
+      const freeEntry = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '未加锁词条', content: '应当在同批立即落库。' }),
+      )
+      const lockedEntry = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '并发加锁词条', content: '模拟合并反链或结构清理持有行锁。' }),
+      )
+      const secondDb = connect(testDatabaseUrl!, { max: 1 })
+      let releaseHolder!: () => void
+      const holderLocked = new Promise<void>((resolve) => {
+        void secondDb.db.transaction(async (tx) => {
+          await tx
+            .select({ id: entries.id })
+            .from(entries)
+            .where(eq(entries.id, lockedEntry.entry.id))
+            .for('update')
+          resolve()
+          await new Promise<void>((done) => {
+            releaseHolder = done
+          })
+        })
+      })
+      try {
+        await holderLocked
+        const skippedLocked: string[] = []
+        const writtenWhileLocked = await embedEntryIds(
+          database.db,
+          masterKey,
+          [freeEntry.entry.id, lockedEntry.entry.id],
+          undefined,
+          undefined,
+          { onStaleSkipped: (ids) => skippedLocked.push(...ids) },
+        )
+        expect(writtenWhileLocked).toBe(1)
+        expect(skippedLocked).toEqual([lockedEntry.entry.id])
+        expect(
+          await database.db
+            .select()
+            .from(entryEmbeddings)
+            .where(eq(entryEmbeddings.entryId, freeEntry.entry.id)),
+        ).toHaveLength(1)
+        expect(
+          await database.db
+            .select()
+            .from(entryEmbeddings)
+            .where(eq(entryEmbeddings.entryId, lockedEntry.entry.id)),
+        ).toHaveLength(0)
+      } finally {
+        releaseHolder()
+        await secondDb.close()
+      }
     } finally {
       gate.release?.()
       barrierServer.closeAllConnections()
