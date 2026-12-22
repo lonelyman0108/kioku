@@ -241,9 +241,21 @@ export function findAnchorPendingUpdateId(
   )
 }
 
-function parseMultiSourceDisc(
-  disc: string,
+export function parseVersionedFromDisc(
+  disc: string | undefined,
+): { sid: string; ver: number } | null {
+  if (!disc) return null
+  const m = FROM_VERSIONED_DISC_RE.exec(disc)
+  if (!m) return null
+  const ver = Number(m[2]!)
+  if (!Number.isInteger(ver) || ver < 1) return null
+  return { sid: m[1]!, ver }
+}
+
+export function parseMultiSourceDisc(
+  disc: string | undefined,
 ): { kind: 'from_batch' | 'habit_set'; pairs: { key: string; ver: number }[] } | null {
+  if (!disc) return null
   const isBatch = disc.startsWith('from_batch:')
   const isHabit = !isBatch && disc.startsWith('habit_set:')
   if (!isBatch && !isHabit) return null
@@ -285,7 +297,55 @@ function compareMultiSourceVectors(
   return anyLt ? 'older' : 'newer'
 }
 
-// 兼容升级前历史指纹：来源仍在首版时的无版本 from:<sid>，以及同版本同成员的旧 habit:<16hex>
+export interface LegacyHabitCandidate {
+  disc: string
+  rel: 'older' | 'newer'
+}
+
+// 依据成员历史事件时间线线性回放旧版 habit:<16hex> 候选向量，避免组合枚举同时覆盖任意混合升版
+export function buildLegacyHabitCandidates(
+  incomingPairs: readonly { key: string; ver: number }[],
+  historyEvents: readonly { entryId: string; version: number }[] = [],
+): LegacyHabitCandidate[] {
+  const candidates: LegacyHabitCandidate[] = []
+  const seenVecKeys = new Set<string>()
+  const tryAdd = (vec: readonly { key: string; ver: number }[]) => {
+    const vecKey = vec.map((v) => v.ver).join(',')
+    if (seenVecKeys.has(vecKey)) return
+    seenVecKeys.add(vecKey)
+    const rel = compareMultiSourceVectors(vec, incomingPairs)
+    if (rel === 'older' || rel === 'newer') {
+      candidates.push({
+        disc: habitClusterDiscriminator(vec.map((v) => ({ id: v.key, version: v.ver }))),
+        rel,
+      })
+    }
+  }
+
+  const state = new Map(incomingPairs.map((p) => [p.key, 1]))
+  tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: 1 })))
+
+  for (const ev of historyEvents) {
+    const id = ev.entryId.toLowerCase()
+    if (!state.has(id) || !Number.isInteger(ev.version) || ev.version < 1) continue
+    if (state.get(id) === ev.version) continue
+    state.set(id, ev.version)
+    tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: state.get(p.key)! })))
+  }
+
+  for (let i = 0; i < incomingPairs.length; i++) {
+    if (incomingPairs[i]!.ver <= 1) continue
+    tryAdd(
+      incomingPairs.map((p, idx) => ({
+        key: p.key,
+        ver: idx === i ? p.ver - 1 : p.ver,
+      })),
+    )
+  }
+  return candidates
+}
+
+// 兼容升级前历史指纹：无版本 from:<sid>（调用方按来源版本时间线复核）以及同版本同成员的旧 habit:<16hex>
 export function legacyEquivalentFingerprints(
   kind: DreamSuggestionKind,
   entryIds: readonly string[],
@@ -293,9 +353,9 @@ export function legacyEquivalentFingerprints(
   discriminator: string | undefined,
 ): string[] {
   if (kind !== 'update' || entryIds.length !== 1 || !discriminator) return []
-  const fromMatch = FROM_VERSIONED_DISC_RE.exec(discriminator)
-  if (fromMatch && Number(fromMatch[2]!) === 1) {
-    return [suggestionFingerprint('update', entryIds, entryVersions, `from:${fromMatch[1]!}`)]
+  const fromInfo = parseVersionedFromDisc(discriminator)
+  if (fromInfo) {
+    return [suggestionFingerprint('update', entryIds, entryVersions, `from:${fromInfo.sid}`)]
   }
   const multi = parseMultiSourceDisc(discriminator)
   if (multi?.kind === 'habit_set') {
@@ -342,12 +402,41 @@ export type SameSourceRelation = 'older' | 'same' | 'legacy_unversioned' | 'newe
 export function classifySameSourceUpdate(
   existingRow: { entryIds: string[]; entryVersions: number[]; fingerprint: string },
   incomingDiscriminator: string | undefined,
+  options?: { legacyHabitCandidates?: readonly LegacyHabitCandidate[] | undefined },
 ): SameSourceRelation {
   const matches = (disc?: string) =>
     existingRow.fingerprint ===
     suggestionFingerprint('update', existingRow.entryIds, existingRow.entryVersions, disc)
 
   if (!incomingDiscriminator) return matches() ? 'same' : 'unrelated'
+
+  // 多源自描述格式先做字符串/向量比较，无关行完全跳过 SHA-256 计算
+  const incomingMulti = parseMultiSourceDisc(incomingDiscriminator)
+  if (incomingMulti) {
+    const sep = existingRow.fingerprint.indexOf('|')
+    if (sep >= 0) {
+      const existingDisc = existingRow.fingerprint.slice(sep + 1)
+      const existingMulti = parseMultiSourceDisc(existingDisc)
+      if (existingMulti && existingMulti.kind === incomingMulti.kind) {
+        const rel = compareMultiSourceVectors(existingMulti.pairs, incomingMulti.pairs)
+        if (rel !== 'unrelated' && matches(existingDisc)) return rel
+      }
+      return 'unrelated'
+    }
+    if (incomingMulti.kind === 'habit_set') {
+      const sameLegacy = habitClusterDiscriminator(
+        incomingMulti.pairs.map((p) => ({ id: p.key, version: p.ver })),
+      )
+      if (matches(sameLegacy)) return 'same'
+      const candidates =
+        options?.legacyHabitCandidates ?? buildLegacyHabitCandidates(incomingMulti.pairs)
+      for (const cand of candidates) {
+        if (matches(cand.disc)) return cand.rel
+      }
+    }
+    return 'unrelated'
+  }
+
   if (matches(incomingDiscriminator)) return 'same'
 
   const versionedMatch = VERSIONED_SOURCE_DISC_RE.exec(incomingDiscriminator)
@@ -372,26 +461,6 @@ export function classifySameSourceUpdate(
       if (matches(`reconcile:${sourceSid}:v${v}`) || matches(`from:${sourceSid}:v${v}`)) {
         return 'newer'
       }
-    }
-    return 'unrelated'
-  }
-
-  const incomingMulti = parseMultiSourceDisc(incomingDiscriminator)
-  if (incomingMulti) {
-    const sep = existingRow.fingerprint.indexOf('|')
-    if (sep >= 0) {
-      const existingDisc = existingRow.fingerprint.slice(sep + 1)
-      const existingMulti = parseMultiSourceDisc(existingDisc)
-      if (existingMulti && existingMulti.kind === incomingMulti.kind) {
-        const rel = compareMultiSourceVectors(existingMulti.pairs, incomingMulti.pairs)
-        if (rel !== 'unrelated' && matches(existingDisc)) return rel
-      }
-    }
-    if (incomingMulti.kind === 'habit_set' && incomingMulti.pairs.some((p) => p.ver > 1)) {
-      const allInitialLegacy = habitClusterDiscriminator(
-        incomingMulti.pairs.map((p) => ({ id: p.key, version: 1 })),
-      )
-      if (matches(allInitialLegacy)) return 'older'
     }
     return 'unrelated'
   }

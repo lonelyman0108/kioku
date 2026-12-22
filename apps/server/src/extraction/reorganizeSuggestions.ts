@@ -7,11 +7,11 @@ import {
   type ReorganizeSuggestionsRequest,
   type ReorganizeSuggestionsResponse,
 } from '@kioku/contracts'
-import { and, asc, eq, gte, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import { withTx, type Db, type Tx } from '../db/client'
-import { dreamSuggestions, entries, entryLinks } from '../db/schema'
+import { dreamSuggestions, entries, entryEvents, entryLinks } from '../db/schema'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
@@ -20,13 +20,17 @@ import { isModelSlotEnabled } from '../models/store'
 import { clipChars } from '../recall/recall'
 import type { ParsedDreamProposal } from './dreamPrompt'
 import {
+  buildLegacyHabitCandidates,
   classifySameSourceUpdate,
   legacyEquivalentFingerprints,
   MAX_MERGED_REASON_CHARS,
   mergeProposedLinks,
   mergeSecretWarnings,
   mergeSuggestionReasons,
+  parseMultiSourceDisc,
+  parseVersionedFromDisc,
   suggestionFingerprint,
+  type LegacyHabitCandidate,
 } from './suggestionDedup'
 
 export { mergeProposedLinks, mergeSecretWarnings, mergeSuggestionReasons, suggestionFingerprint }
@@ -50,6 +54,46 @@ export interface LockedEntryForProposal {
   dreamCheckedVersion: number
   deletedAt: Date | null
   validTo: Date | null
+  updatedAt?: Date | undefined
+}
+
+const LEGACY_HABIT_HISTORY_LIMIT = 200
+
+// 判断升级前无版本 from:<sid> 记录是否属于当前来源版本（首版必同版，二版及以上按该版达成时间线比对）
+async function resolveSourceVersionReachedAt(
+  tx: Tx,
+  sourceSid: string,
+  expectedVer: number,
+  lockedById: ReadonlyMap<string, LockedEntryForProposal>,
+): Promise<Date | null> {
+  let sourceMeta: { id: string; version: number; updatedAt?: Date | undefined } | undefined
+  for (const row of lockedById.values()) {
+    if (normalizeShortId(row.shortId) === sourceSid) {
+      sourceMeta = row
+      break
+    }
+  }
+  if (!sourceMeta) {
+    const [found] = await tx
+      .select({ id: entries.id, version: entries.version, updatedAt: entries.updatedAt })
+      .from(entries)
+      .where(and(eq(entries.shortId, sourceSid), isNull(entries.deletedAt)))
+      .limit(1)
+    sourceMeta = found
+  }
+  if (!sourceMeta || sourceMeta.version !== expectedVer) return null
+  const [verEvent] = await tx
+    .select({ createdAt: entryEvents.createdAt })
+    .from(entryEvents)
+    .where(
+      and(
+        eq(entryEvents.entryId, sourceMeta.id),
+        sql`(${entryEvents.snapshot}->>'version')::int = ${expectedVer}`,
+      ),
+    )
+    .orderBy(desc(entryEvents.id))
+    .limit(1)
+  return verEvent?.createdAt ?? sourceMeta.updatedAt ?? null
 }
 
 // 批量提议写入前按 dream_suggestions.id ASC 一次性预锁所有可能触及的建议行，按类型归并目标 UUID 避免参数膨胀
@@ -404,6 +448,7 @@ export async function insertDreamProposalInLockedTx(
       entryIds: dreamSuggestions.entryIds,
       entryVersions: dreamSuggestions.entryVersions,
       fingerprint: dreamSuggestions.fingerprint,
+      createdAt: dreamSuggestions.createdAt,
     })
     .from(dreamSuggestions)
     .where(obsoleteSingleCond ? or(fpMatchCond, obsoleteSingleCond) : fpMatchCond)
@@ -411,8 +456,33 @@ export async function insertDreamProposalInLockedTx(
     .for('update')
 
   const incomingPriority = prop.priority ?? 0
-  const matchFpSet = new Set(allMatchFingerprints)
-  const sameFpRows = lockedSugs.filter((r) => matchFpSet.has(r.fingerprint))
+  const fromInfo = prop.kind === 'update' ? parseVersionedFromDisc(prop.actionDiscriminator) : null
+  const legacyFpSet = new Set(legacyFingerprints)
+  let sourceVerReachedAt: Date | null | undefined
+  const sameFpRows: typeof lockedSugs = []
+  for (const row of lockedSugs) {
+    if (row.fingerprint === fingerprint) {
+      sameFpRows.push(row)
+      continue
+    }
+    if (!legacyFpSet.has(row.fingerprint)) continue
+    if (!fromInfo || fromInfo.ver <= 1) {
+      sameFpRows.push(row)
+      continue
+    }
+    if (sourceVerReachedAt === undefined) {
+      sourceVerReachedAt = await resolveSourceVersionReachedAt(
+        tx,
+        fromInfo.sid,
+        fromInfo.ver,
+        lockedById,
+      )
+    }
+    if (sourceVerReachedAt && row.createdAt.getTime() >= sourceVerReachedAt.getTime()) {
+      sameFpRows.push(row)
+    }
+  }
+
   const sameFpIdSet = new Set(sameFpRows.map((r) => r.id))
   const deleteSameFpIds: string[] = []
   for (const row of sameFpRows) {
@@ -437,8 +507,36 @@ export async function insertDreamProposalInLockedTx(
       (r) => r.status === 'pending' && !sameFpIdSet.has(r.id),
     )
     if (prop.kind === 'update') {
+      let legacyHabitCandidates: LegacyHabitCandidate[] | undefined
+      const incomingMulti = parseMultiSourceDisc(prop.actionDiscriminator)
+      if (
+        incomingMulti?.kind === 'habit_set' &&
+        remainingPending.some((r) => !r.fingerprint.includes('|'))
+      ) {
+        const memberIds = incomingMulti.pairs.map((p) => p.key)
+        const recentHistoryDesc = await tx
+          .select({
+            entryId: entryEvents.entryId,
+            version: sql<number>`(${entryEvents.snapshot}->>'version')::int`,
+          })
+          .from(entryEvents)
+          .where(
+            and(
+              sql`${entryEvents.entryId} = any(${uuidArraySql(memberIds)})`,
+              sql`${entryEvents.snapshot} ? 'version'`,
+            ),
+          )
+          .orderBy(desc(entryEvents.createdAt), desc(entryEvents.id))
+          .limit(LEGACY_HABIT_HISTORY_LIMIT)
+        legacyHabitCandidates = buildLegacyHabitCandidates(
+          incomingMulti.pairs,
+          recentHistoryDesc.reverse(),
+        )
+      }
       for (const row of remainingPending) {
-        const rel = classifySameSourceUpdate(row, prop.actionDiscriminator)
+        const rel = classifySameSourceUpdate(row, prop.actionDiscriminator, {
+          legacyHabitCandidates,
+        })
         if (rel === 'unrelated') continue
         if (rel === 'newer') return null
         if (row.priority > incomingPriority && (rel === 'same' || rel === 'legacy_unversioned')) {
@@ -492,7 +590,7 @@ export async function insertDreamProposalInLockedTx(
       proposedLinks: prop.proposedLinks,
       proposedBootMode: prop.proposedBootMode,
       proposedPatch: prop.proposedPatch ?? null,
-      secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+      secretWarnings: mergeSecretWarnings(null, prop.secretWarnings),
       priority: prop.priority ?? 0,
       reason: prop.reason,
       fingerprint,
@@ -527,6 +625,7 @@ export async function insertDreamProposal(
         dreamCheckedVersion: entries.dreamCheckedVersion,
         deletedAt: entries.deletedAt,
         validTo: entries.validTo,
+        updatedAt: entries.updatedAt,
       })
       .from(entries)
       .where(sql`${entries.id} = any(${uuidArraySql(uniqueEntryIds)})`)

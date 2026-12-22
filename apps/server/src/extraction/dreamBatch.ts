@@ -654,8 +654,17 @@ function deduplicateBatchProposals(
     if (prevIdx === undefined) {
       indexByFp.set(fp, out.length)
       out.push(item)
-    } else if ((item.prop.priority ?? 0) > (out[prevIdx]!.prop.priority ?? 0)) {
-      out[prevIdx] = item
+      continue
+    }
+    const prev = out[prevIdx]!
+    const winner = (item.prop.priority ?? 0) > (prev.prop.priority ?? 0) ? item : prev
+    const loser = winner === item ? prev : item
+    out[prevIdx] = {
+      ...winner,
+      prop: {
+        ...winner.prop,
+        secretWarnings: mergeSecretWarnings(winner.prop.secretWarnings, loser.prop.secretWarnings),
+      },
     }
   }
   return out
@@ -690,6 +699,7 @@ export async function commitDreamBatchProposalsAndWatermarks(
         dreamCheckedVersion: entries.dreamCheckedVersion,
         deletedAt: entries.deletedAt,
         validTo: entries.validTo,
+        updatedAt: entries.updatedAt,
       })
       .from(entries)
       .where(sql`${entries.id} = any(${uuidArraySql(uniqueEntryIds)})`)
@@ -904,13 +914,16 @@ export function filterHabitCrossProposals(
     } else if (prop.kind === 'update') {
       const target = prop.entryIds[0] ? byId.get(prop.entryIds[0]) : undefined
       if (!target || !canFlowRealmInto(target.realms, taskRealms)) continue
+      const mergedSourceRefs = new Map<string, number>()
+      for (const ref of prop.sourceRefs ?? []) mergedSourceRefs.set(ref.id, ref.version)
+      for (const ep of clusterEpisodes) mergedSourceRefs.set(ep.id, ep.version)
       out.push({
         ...prop,
         actionDiscriminator:
           clusterEpisodes.length >= 2
             ? habitSetDiscriminator(clusterEpisodes)
             : clusterDiscriminator,
-        sourceRefs: clusterEpisodes.map((ep) => ({ id: ep.id, version: ep.version })),
+        sourceRefs: [...mergedSourceRefs.entries()].map(([id, version]) => ({ id, version })),
       })
     } else {
       out.push({ ...prop, actionDiscriminator: clusterDiscriminator })

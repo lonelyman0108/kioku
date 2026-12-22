@@ -3,7 +3,7 @@ import { PgDialect } from 'drizzle-orm/pg-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { connect, type Database, type Db, type Tx } from '../../db/client'
-import { dreamSuggestions, entries, entryLinks, settings } from '../../db/schema'
+import { dreamSuggestions, entries, entryEvents, entryLinks, settings } from '../../db/schema'
 import {
   commitDreamBatchProposalsAndWatermarks,
   DreamRunProposalTracker,
@@ -25,7 +25,10 @@ import {
   reorganizePendingSuggestions,
   suggestionFingerprint,
 } from '../../extraction/reorganizeSuggestions'
-import { classifySameSourceUpdate } from '../../extraction/suggestionDedup'
+import {
+  classifySameSourceUpdate,
+  habitClusterDiscriminator,
+} from '../../extraction/suggestionDedup'
 import { commitRollingEpisodeUpdate } from '../../extraction/rollingEpisode'
 import { cleanupExpired } from '../../jobs/cleanup'
 import type { Jobs } from '../../jobs/queue'
@@ -2820,5 +2823,296 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.id, collCommit.insertedIds[0]!))
     expect(survivingColl).toEqual({ id: collCommit.insertedIds[0], status: 'pending' })
+
+    // 5. 升级前旧版习惯簇 [2,1] 混合版本升级至 [2,2] 时依据历史事件时间线精确淘汰旧 pending
+    const legacyHabTarget = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '旧版习惯簇升级目标', content: '旧规范。', realms: ['work'] }),
+      )
+    ).entry
+    const [legacyHabTargetRow] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, legacyHabTarget.id))
+    const [lHabEp1] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-hbc234',
+        kind: 'episode',
+        title: '旧习惯甲',
+        summary: '甲',
+        content: '偏好甲',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 2,
+        dreamCheckedVersion: 1,
+      })
+      .returning()
+    const [lHabEp2] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-hbd234',
+        kind: 'episode',
+        title: '旧习惯乙',
+        summary: '乙',
+        content: '偏好乙',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 2,
+        dreamCheckedVersion: 1,
+      })
+      .returning()
+    const t0 = new Date('2026-11-20T00:00:00.000Z')
+    const t1 = new Date('2026-11-20T01:00:00.000Z')
+    const t2 = new Date('2026-11-20T02:00:00.000Z')
+    const t3 = new Date('2026-11-20T03:00:00.000Z')
+    await database.db.insert(entryEvents).values([
+      {
+        entryId: lHabEp1!.id,
+        eventType: 'create',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 1 } as never,
+        createdAt: t0,
+      },
+      {
+        entryId: lHabEp2!.id,
+        eventType: 'create',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 1 } as never,
+        createdAt: t0,
+      },
+      {
+        entryId: lHabEp1!.id,
+        eventType: 'update',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 2 } as never,
+        createdAt: t1,
+      },
+      {
+        entryId: lHabEp2!.id,
+        eventType: 'update',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 2 } as never,
+        createdAt: t3,
+      },
+    ])
+    const legacyMixedDisc = habitClusterDiscriminator([
+      { id: lHabEp1!.id, version: 2 },
+      { id: lHabEp2!.id, version: 1 },
+    ])
+    const legacyMixedFp = suggestionFingerprint(
+      'update',
+      [legacyHabTarget.id],
+      [1],
+      legacyMixedDisc,
+    )
+    const [legacyMixedSug] = await database.db
+      .insert(dreamSuggestions)
+      .values({
+        kind: 'update',
+        entryIds: [legacyHabTarget.id],
+        entryVersions: [1],
+        proposedTitle: legacyHabTarget.title,
+        proposedContent: '旧版混合版本建议。',
+        reason: '旧习惯簇',
+        fingerprint: legacyMixedFp,
+        status: 'pending',
+        createdAt: t2,
+      })
+      .returning()
+    const upgradedHabProps = filterHabitCrossProposals(
+      [{ ...baseUpdate, entryIds: [legacyHabTarget.id], proposedContent: '新版双二版建议。' }],
+      new Map([
+        [legacyHabTargetRow!.id, legacyHabTargetRow!],
+        [lHabEp1!.id, lHabEp1!],
+        [lHabEp2!.id, lHabEp2!],
+      ]),
+      ['work'],
+      habitClusterDiscriminator([lHabEp1!, lHabEp2!]),
+      2,
+      [lHabEp1!, lHabEp2!],
+    )
+    expect(
+      (
+        await commitDreamBatchProposalsAndWatermarks(database.db, {
+          watermarkRows: [],
+          proposals: upgradedHabProps,
+          rowById: new Map([[legacyHabTarget.id, { id: legacyHabTarget.id, version: 1 }]]),
+        })
+      ).insertedIds,
+    ).toHaveLength(1)
+    const [legacyMixedAfter] = await database.db
+      .select({ status: dreamSuggestions.status })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, legacyMixedSug!.id))
+    expect(legacyMixedAfter?.status).toBe('rejected')
+    const pendingLegacyHab = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(
+          eq(dreamSuggestions.status, 'pending'),
+          sql`${legacyHabTarget.id}::uuid = any(entry_ids)`,
+        ),
+      )
+    expect(pendingLegacyHab).toEqual([{ content: '新版双二版建议。' }])
+
+    // 6. 同批同指纹 adjust_boot_mode 去重合并 secretWarnings，批量快批返回 unsafe_for_batch
+    const bootWarnDoc = (
+      await svc.create(consoleScope, entryInput({ title: '同批告警去重目标', content: '正文。' }))
+    ).entry
+    const makeBootProp = (
+      secretWarnings: { label: string; location?: string }[] | null,
+    ): ParsedDreamProposal => ({
+      kind: 'adjust_boot_mode',
+      entryIds: [bootWarnDoc.id],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: null,
+      proposedBootMode: 'index',
+      actionDiscriminator: 'boot:index',
+      secretWarnings,
+      reason: '收敛常驻',
+    })
+    const bootCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeBootProp(null), makeBootProp([{ label: 'API Key', location: '## 凭据' }])],
+      rowById: new Map([[bootWarnDoc.id, { id: bootWarnDoc.id, version: 1 }]]),
+    })
+    expect(bootCommit.insertedIds).toHaveLength(1)
+    const bootBatchRes = await svc.applySuggestionsBatch({
+      items: [{ id: bootCommit.insertedIds[0]! }],
+    })
+    expect(bootBatchRes.failedCount).toBe(1)
+    expect(bootBatchRes.results[0]?.code).toBe('unsafe_for_batch')
+
+    // 7. 升级前已处于第二版的正式来源：未变时历史无版本驳回继续生效，升至第三版后正常放行
+    const legacyV2Src = (
+      await svc.create(consoleScope, entryInput({ title: '历史二版来源', content: '初始。' }))
+    ).entry
+    await svc.update(consoleScope, legacyV2Src.shortId, { content: '升级前已到第二版。' })
+    const [srcAtVer2] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, legacyV2Src.id))
+    expect(srcAtVer2?.version).toBe(2)
+    const legacyV2Tgt = (
+      await svc.create(consoleScope, entryInput({ title: '历史二版目标', content: '目标。' }))
+    ).entry
+    const legacyV2RejFp = suggestionFingerprint(
+      'update',
+      [legacyV2Tgt.id],
+      [1],
+      `from:${legacyV2Src.shortId}`,
+    )
+    const rejCreatedAt = new Date(srcAtVer2!.updatedAt.getTime() + 1_000)
+    await database.db.insert(dreamSuggestions).values({
+      kind: 'update',
+      entryIds: [legacyV2Tgt.id],
+      entryVersions: [1],
+      proposedTitle: legacyV2Tgt.title,
+      proposedContent: '升级前第二版已被驳回。',
+      reason: '旧修订',
+      fingerprint: legacyV2RejFp,
+      status: 'rejected',
+      createdAt: rejCreatedAt,
+      decidedAt: rejCreatedAt,
+    })
+    const v2TargetMap = new Map([[legacyV2Tgt.id, { id: legacyV2Tgt.id, version: 1 }]])
+    // 来源仍停在第二版未变化 -> 命中历史无版本驳回墓碑
+    expect(
+      await insertDreamProposal(
+        database.db,
+        {
+          ...baseUpdate,
+          entryIds: [legacyV2Tgt.id],
+          proposedTitle: legacyV2Tgt.title,
+          proposedContent: '升级后重复第二版建议。',
+          actionDiscriminator: `from:${legacyV2Src.shortId}:v${2}`,
+          sourceRefs: [{ id: legacyV2Src.id, version: 2 }],
+        },
+        v2TargetMap,
+      ),
+    ).toBeNull()
+    // 来源升级至第三版（新版本事件晚于旧驳回时间）-> 不受历史驳回阻塞，允许插入第三版建议
+    await database.db
+      .update(dreamSuggestions)
+      .set({ createdAt: new Date(srcAtVer2!.updatedAt.getTime() - 10_000) })
+      .where(eq(dreamSuggestions.fingerprint, legacyV2RejFp))
+    await svc.update(consoleScope, legacyV2Src.shortId, { content: '升级后编辑至第三版。' })
+    const [srcAtVer3] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, legacyV2Src.id))
+    expect(srcAtVer3?.version).toBe(3)
+    const ver3InsertedId = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [legacyV2Tgt.id],
+        proposedTitle: legacyV2Tgt.title,
+        proposedContent: '来源升三版后的新建议。',
+        actionDiscriminator: `from:${legacyV2Src.shortId}:v${3}`,
+        sourceRefs: [{ id: legacyV2Src.id, version: 3 }],
+      },
+      v2TargetMap,
+    )
+    expect(ver3InsertedId).toBeTruthy()
+
+    // 8. 习惯簇归一化保留并去重已有簇外 sourceRefs，簇外正式来源提交前漂移时拦截写入
+    const extraRefDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '簇外引用正式记忆', content: '初始。', realms: ['work'] }),
+      )
+    ).entry
+    const habWithExtra = filterHabitCrossProposals(
+      [
+        {
+          ...baseUpdate,
+          entryIds: [legacyHabTarget.id],
+          proposedContent: '含簇外来源的习惯修订。',
+          sourceRefs: [{ id: extraRefDoc.id, version: 1 }],
+        },
+      ],
+      new Map([
+        [legacyHabTargetRow!.id, legacyHabTargetRow!],
+        [lHabEp1!.id, lHabEp1!],
+        [lHabEp2!.id, lHabEp2!],
+      ]),
+      ['work'],
+      habitClusterDiscriminator([lHabEp1!, lHabEp2!]),
+      2,
+      [lHabEp1!, lHabEp2!],
+    )
+    expect(habWithExtra[0]?.sourceRefs?.map((r) => r.id).sort()).toEqual(
+      [extraRefDoc.id, lHabEp1!.id, lHabEp2!.id].sort(),
+    )
+    await svc.update(consoleScope, extraRefDoc.shortId, { content: '簇外引用已漂移。' })
+    const driftedExtraCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: habWithExtra,
+      rowById: new Map([[legacyHabTarget.id, { id: legacyHabTarget.id, version: 1 }]]),
+    })
+    expect(driftedExtraCommit.insertedIds).toHaveLength(0)
   })
 })
