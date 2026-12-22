@@ -294,6 +294,11 @@ export function createKiokuMcpServer(
           if (mode === 'exact') {
             const limit = args.limit ?? DEFAULT_EXACT_SEARCH_LIMIT
             const offset = args.offset ?? 0
+            const hasExplicitSceneFilter =
+              args.env !== undefined ||
+              args.realm !== undefined ||
+              args.project !== undefined ||
+              args.runtime !== undefined
             const result = await exactSearchEntries(deps.db, key, args.query, {
               limit,
               offset,
@@ -308,7 +313,11 @@ export function createKiokuMcpServer(
               locale,
             })
             return {
-              text: formatExactSearchResponse(result, { query: args.query, locale }),
+              text: formatExactSearchResponse(result, {
+                query: args.query,
+                hasExplicitSceneFilter,
+                locale,
+              }),
               structuredContent: {
                 mode: 'exact',
                 total: result.total,

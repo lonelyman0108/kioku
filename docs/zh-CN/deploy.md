@@ -114,6 +114,7 @@ Kioku 在 Web 控制台、HTTP / MCP / 在场引擎端点、后台整理提示�
 - **嵌入模型：** 固定 1024 维；连通性测试同时校验端点可达性与向量维度。启用、更换或停用嵌入模型时会自动清理旧模型向量，并在启用新模型后自动触发后台补齐（也可手动触发补齐）。
 - **对话与整理模型：** 支持独立绑定 `fast`（会话摘要抽取与轻量任务，默认继承 `organize`）与 `organize`（后台与按需整理：`standard` / `tidy` / `cross_memory`），各自独立配置 `reasoningEffort`（`default` 不注入字段）。定时整理周期范围为 1–720 小时（默认：增量整理 24h、规范整理 72h、查重与关联 168h；首次启用对话模型且未手工改过排期时，系统自动开启 24h 增量整理）。模型档位选型与多轮 `reasoningEffort` 实测数据见 [模型选型与思考等级参考指南](model-selection.md)。
 - 保存加密的上游渠道 API Key 需要配置 `KIOKU_MASTER_KEY`（密文存入 `settings`）；无需鉴权的本地 OpenAI 兼容端点即使未配主密钥也可配置。
+- **缺省模型时的精确能力边界：** 未绑定嵌入模型时，日常召回与自动索引不产生嵌入 API 费用（绑定前手动测试连接仍可能产生上游请求费用）：默认 `hybrid` 召回（`prompt.submit`、`POST /v1/recall` 与 `kioku_search`）会自动走本地 `kioku_zh` BM25F 全文排序与一跳双链扩展（不等价于向量检索的跨语言与语义召回准确率），而精确字面匹配 `mode: "exact"` 仍须显式请求。即便零模型运行，PostgreSQL 的 `vector` 与 `zhparser` 扩展仍为必备依赖。未启用 `fast` 对话槽位（含 `fast` 继承未启用的 `organize`）时，`turn.end` 会直接跳过 `turn_buffer` 自动缓冲，停用期间的轮次事后不追补。
 
 ## 运维自检
 
