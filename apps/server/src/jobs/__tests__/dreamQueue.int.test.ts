@@ -13,7 +13,7 @@ import {
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import type { Database } from '../../db/client'
+import { connect, type Database } from '../../db/client'
 import { entries, entryEmbeddings } from '../../db/schema'
 import { buildEmbeddingText, embeddingContentHash } from '../../embedding/text'
 import { embedEntryIds } from '../../embedding/worker'
@@ -1035,6 +1035,154 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
       })
     }
   })
+
+  it('过期停用过渡序号不得取消较新启用模型的补齐任务，且行锁跳过后延迟重入队并准确记录 deferred', async () => {
+    const { masterKey, jobs, entrySvc, consoleScope } = await bootStack()
+    const ctrl: {
+      holdFirst: boolean
+      onFirstHit: (() => void) | null
+      releaseFirstHit: (() => void) | null
+      releaseRowLock: (() => void) | null
+    } = { holdFirst: true, onFirstHit: null, releaseFirstHit: null, releaseRowLock: null }
+    const barrierServer: Server = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          input?: unknown
+          model?: string
+        }
+        const inputs = Array.isArray(body.input)
+          ? body.input.map(String)
+          : [String(body.input ?? '')]
+        const finish = () => {
+          res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              model: body.model ?? 'transition-embed',
+              data: inputs.map((_, index) => ({
+                object: 'embedding',
+                index,
+                embedding: Array.from({ length: 1024 }, (__, d) => (d === 0 ? 1 : 0)),
+              })),
+            }),
+          )
+        }
+        if (ctrl.holdFirst) {
+          ctrl.holdFirst = false
+          const notify = ctrl.onFirstHit
+          ctrl.onFirstHit = null
+          ctrl.releaseFirstHit = () => {
+            ctrl.releaseFirstHit = null
+            finish()
+          }
+          notify?.()
+          return
+        }
+        finish()
+      })
+    })
+    await new Promise<void>((resolve) => barrierServer.listen(0, '127.0.0.1', () => resolve()))
+    const barrierBaseUrl = `http://127.0.0.1:${(barrierServer.address() as AddressInfo).port}/v1`
+    const secondDb = connect(testDatabaseUrl!, { max: 1 })
+    try {
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl: barrierBaseUrl,
+        model: 'transition-embed',
+        apiKey: 'sk-test',
+        enabled: true,
+      })
+      const e1 = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '新模型待补齐词条', content: '验证过期停用不会取消新模型补齐任务。' }),
+      )
+
+      // 1. 先按较新提交序号 seq=2 启用模型并触发补齐，在补齐进行中投递过期的停用序号 seq=1
+      const hitPromise = new Promise<void>((resolve) => {
+        ctrl.onFirstHit = resolve
+      })
+      await jobs.applyEmbeddingTransition?.({
+        seq: 2,
+        cancelRunning: true,
+        triggerBackfill: true,
+        embeddingActive: true,
+      })
+      await hitPromise
+
+      await jobs.applyEmbeddingTransition?.({
+        seq: 1,
+        cancelRunning: true,
+        triggerBackfill: false,
+        embeddingActive: false,
+      })
+      expect(jobs.getEmbeddingBackfillState?.().running).toBe(true)
+
+      ctrl.releaseFirstHit?.()
+      await waitFor(async () => {
+        const bf = jobs.getEmbeddingBackfillState?.()
+        if (!bf || bf.running) return false
+        const rows = await database.db
+          .select({ entryId: entryEmbeddings.entryId })
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.entryId, e1.entry.id))
+        return rows.length === 1
+      })
+
+      // 2. 行锁阻塞场景：词条在补齐写回期间被另一连接持有 FOR UPDATE 锁，须记录 deferred=1 并在放锁后由延迟重试补齐
+      const eLocked = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '延迟重试词条',
+          content: '验证被锁跳过后延迟去重重试并记录 deferred。',
+        }),
+      )
+      const lockReady = createDeferred<void>()
+      const lockTxDone = secondDb.db.transaction(async (tx) => {
+        await tx
+          .select({ id: entries.id })
+          .from(entries)
+          .where(eq(entries.id, eLocked.entry.id))
+          .for('update')
+        lockReady.resolve()
+        await new Promise<void>((resolve) => {
+          ctrl.releaseRowLock = resolve
+        })
+      })
+      await lockReady.promise
+
+      expect(await jobs.enqueueBackfill({ total: 1, model: 'transition-embed' })).toBe(true)
+      await waitFor(() => {
+        const bf = jobs.getEmbeddingBackfillState?.()
+        return Boolean(bf && !bf.running && bf.lastDeferredCount === 1)
+      })
+      const stateAfterSkip = jobs.getEmbeddingBackfillState?.()
+      expect(stateAfterSkip?.lastOutcome).toBe('ok')
+      expect(stateAfterSkip?.lastUpdatedCount).toBe(0)
+      expect(stateAfterSkip?.lastDeferredCount).toBe(1)
+      expect(stateAfterSkip?.recentRuns?.[0]?.deferred).toBe(1)
+
+      // 释放行锁后，由带退避延迟的 upsert 重试任务自动补齐 eLocked
+      ctrl.releaseRowLock?.()
+      ctrl.releaseRowLock = null
+      await lockTxDone
+      await waitFor(async () => {
+        const rows = await database.db
+          .select({ entryId: entryEmbeddings.entryId })
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.entryId, eLocked.entry.id))
+        return rows.length === 1
+      }, 15_000)
+    } finally {
+      ctrl.releaseFirstHit?.()
+      ctrl.releaseRowLock?.()
+      await secondDb.close()
+      barrierServer.closeAllConnections()
+      await new Promise<void>((resolve, reject) => {
+        barrierServer.close((err) => (err ? reject(err) : resolve()))
+      })
+    }
+  }, 20_000)
 
   it('定时探测在队列空闲时按需入队执行，且服务启动时经 findJobs 水合残留队列镜像', async () => {
     const { masterKey, jobs, entrySvc, consoleScope } = await bootStack()

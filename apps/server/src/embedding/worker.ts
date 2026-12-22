@@ -60,8 +60,9 @@ export interface EmbedCallMeta {
   purpose?: 'embed_entry' | 'embed_backfill' | undefined
   triggerSource?: ModelCallTriggerSource | undefined
   jobId?: string | undefined
-  onStaleSkipped?: ((entryIds: readonly string[]) => void) | undefined
-  onChunkCommitted?: ((writtenCount: number) => void) | undefined
+  onStaleSkipped?: ((entryIds: readonly string[]) => Promise<void> | void) | undefined
+  onChunkCommitted?:
+    ((writtenCount: number, writtenEntryIds: readonly string[]) => void) | undefined
 }
 
 export interface PurgeStaleExpectedEndpoint {
@@ -217,7 +218,7 @@ export async function embedEntryIds(
     const orderedIds = ordered.map((entry) => entry.item.id)
 
     const expectedBaseUrl = normalizeBaseUrl(conn.baseUrl)
-    const { written, driftedIds } = await withTx(db, async (tx, now) => {
+    const { written, writtenIds, driftedIds } = await withTx(db, async (tx, now) => {
       // 写回前先持模型目录共享事务咨询锁至提交，与保存配置和清库排他锁互斥，消除配置复核与落库间竞态
       await tx.execute(
         sql`select pg_advisory_xact_lock_shared(hashtext(${MODEL_CATALOG_LOCK_KEY}))`,
@@ -235,7 +236,11 @@ export async function embedEntryIds(
         normalizeBaseUrl(activeConn.baseUrl) !== expectedBaseUrl
       ) {
         // 若仍有生效的嵌入模型绑定，通知调用方按新配置重入队，避免兼容切端点（未触发全库清库）丢弃响应后漏嵌
-        return { written: 0, driftedIds: activeConn ? orderedIds : ([] as string[]) }
+        return {
+          written: 0,
+          writtenIds: [] as string[],
+          driftedIds: activeConn ? orderedIds : ([] as string[]),
+        }
       }
 
       // 使用 SKIP LOCKED 避免与合并反链重定向、结构清理等写事务产生跨行锁顺序循环等待
@@ -304,17 +309,21 @@ export async function embedEntryIds(
             },
           })
       }
-      return { written: upsertRows.length, driftedIds: drifted }
+      return {
+        written: upsertRows.length,
+        writtenIds: upsertRows.map((r) => r.entryId),
+        driftedIds: drifted,
+      }
     })
 
     updated += written
     processed += items.length
     if (written > 0) {
-      callMeta?.onChunkCommitted?.(written)
+      callMeta?.onChunkCommitted?.(written, writtenIds)
     }
     onProgress?.({ processed, total: pending.length, model: conn.model })
     if (driftedIds.length > 0 && !signal?.aborted) {
-      callMeta?.onStaleSkipped?.(driftedIds)
+      await callMeta?.onStaleSkipped?.(driftedIds)
     }
   }
 

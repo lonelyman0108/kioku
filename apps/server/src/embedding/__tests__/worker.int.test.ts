@@ -6,10 +6,11 @@ import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { connect, type Database } from '../../db/client'
-import { entries, entryEmbeddings, settings } from '../../db/schema'
+import { EMBEDDING_DIMENSIONS, entries, entryEmbeddings, settings } from '../../db/schema'
 import { writeEpisodeRecord } from '../../extraction/rollingEpisode'
 import { EntryService } from '../../memory/service'
 import { ModelClientError } from '../../models/client'
+import { loadResolvedModelForSlot } from '../../models/store'
 import {
   entryInput,
   openTestDatabase,
@@ -23,6 +24,7 @@ import {
   startFakeOpenAi,
   type FakeOpenAiServer,
 } from '../../testing/fakeOpenAi'
+import { saveModelCatalogWithEmbeddingSync } from '../catalogTransition'
 import {
   countMissingEmbeddings,
   countPendingBackfillEmbeddings,
@@ -757,7 +759,9 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         undefined,
         undefined,
         {
-          onStaleSkipped: (ids) => staleSkippedEdit.push(...ids),
+          onStaleSkipped: (ids) => {
+            staleSkippedEdit.push(...ids)
+          },
         },
       )
       await editGateReached
@@ -798,7 +802,9 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         undefined,
         undefined,
         {
-          onStaleSkipped: (ids) => staleSkippedDelete.push(...ids),
+          onStaleSkipped: (ids) => {
+            staleSkippedDelete.push(...ids)
+          },
         },
       )
       await deleteGateReached
@@ -834,7 +840,9 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         undefined,
         undefined,
         {
-          onStaleSkipped: (ids) => staleSkippedEp.push(...ids),
+          onStaleSkipped: (ids) => {
+            staleSkippedEp.push(...ids)
+          },
         },
       )
       await epGateReached
@@ -939,7 +947,11 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           [sameModelEntry.entry.id],
           undefined,
           undefined,
-          { onStaleSkipped: (ids) => staleSkippedEndpoint.push(...ids) },
+          {
+            onStaleSkipped: (ids) => {
+              staleSkippedEndpoint.push(...ids)
+            },
+          },
         )
         await endpointGateReached
 
@@ -1034,7 +1046,11 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           [freeEntry.entry.id, lockedEntry.entry.id],
           undefined,
           undefined,
-          { onStaleSkipped: (ids) => skippedLocked.push(...ids) },
+          {
+            onStaleSkipped: (ids) => {
+              skippedLocked.push(...ids)
+            },
+          },
         )
         expect(writtenWhileLocked).toBe(1)
         expect(skippedLocked).toEqual([lockedEntry.entry.id])
@@ -1061,5 +1077,134 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         barrierServer.close((err) => (err ? reject(err) : resolve()))
       })
     }
+  })
+
+  it('连续切换同名模型端点（A → B 不兼容 + B → C 兼容）在并发金丝雀探测下绝不残留 A 向量', async () => {
+    const masterKey = testMasterKey()
+    const entrySvc = new EntryService(database.db, masterKey, null)
+    const { entry } = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '三端点切换词条', content: '用于验证连续换端点后绝不残留旧空间向量。' }),
+    )
+
+    const spaceAVec = Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (i === 0 ? 1 : 0))
+    const spaceBCVec = Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (i === 1 ? 1 : 0))
+
+    const endpointA = 'http://127.0.0.1:41001/v1'
+    const endpointB = 'http://127.0.0.1:41002/v1'
+    const endpointC = 'http://127.0.0.1:41003/v1'
+
+    const catalogPatch = (baseUrl: string) => ({
+      providers: [
+        {
+          id: 'p-emb',
+          name: 'Embed Provider',
+          baseUrl,
+          enabled: true,
+          apiKey: 'sk-test',
+          models: [{ id: 'm-emb', kind: 'embedding' as const, model: 'shared-space-model' }],
+        },
+      ],
+      bindings: {
+        embedding: { modelRef: { providerId: 'p-emb', modelId: 'm-emb' } },
+      },
+    })
+
+    // 1. 先切到端点 A 并写入一份空间 A 的向量
+    await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointA),
+    })
+    const [entryRow] = await database.db.select().from(entries).where(eq(entries.id, entry.id))
+    const hash = embeddingContentHash(buildEmbeddingText(entryRow!))
+    await database.db.insert(entryEmbeddings).values({
+      entryId: entry.id,
+      model: 'shared-space-model',
+      contentHash: hash,
+      embedding: spaceAVec,
+    })
+
+    // 2. 并发场景：请求一（A → B）在探测端点 B 时暂停；期间请求二（A → C）完成探测、提交 C 并原子清空 A 向量
+    const probeGate: {
+      holdFirstB: boolean
+      notifyReached: (() => void) | null
+      release: (() => void) | null
+    } = { holdFirstB: true, notifyReached: null, release: null }
+    const bProbeReached = new Promise<void>((resolve) => {
+      probeGate.notifyReached = resolve
+    })
+    const bProbeGate = new Promise<void>((resolve) => {
+      probeGate.release = resolve
+    })
+
+    const fakeCanaryEmbed = async (conn: { baseUrl: string }, texts: readonly string[]) => {
+      if (conn.baseUrl === endpointB && probeGate.holdFirstB) {
+        probeGate.holdFirstB = false
+        probeGate.notifyReached?.()
+        await bProbeGate
+      }
+      const vec = conn.baseUrl === endpointA ? spaceAVec : spaceBCVec
+      return texts.map(() => vec)
+    }
+
+    const req1Promise = saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointB),
+      embedFn: fakeCanaryEmbed,
+    })
+    await bProbeReached
+
+    const req2Result = await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointC),
+      embedFn: fakeCanaryEmbed,
+    })
+    expect(req2Result.plan.action).toBe('purge')
+    expect(req2Result.transition.triggerBackfill).toBe(true)
+    expect(await database.db.select().from(entryEmbeddings)).toHaveLength(0)
+
+    // 放行请求一：进入事务时发现生效端点已变为 C，须自动重测 C vs B（兼容），提交后仍保持 0 条 A 向量且待补齐为 1
+    probeGate.release?.()
+    const req1Result = await req1Promise
+    expect(req1Result.plan).toMatchObject({ action: 'none', reason: 'canary_matched' })
+    expect(req1Result.transition.seq).toBeGreaterThan(req2Result.transition.seq)
+    expect((await loadResolvedModelForSlot(database.db, masterKey, 'embedding'))?.baseUrl).toBe(
+      endpointB,
+    )
+    expect(await database.db.select().from(entryEmbeddings)).toHaveLength(0)
+    expect(await countPendingBackfillEmbeddings(database.db, 'shared-space-model')).toBe(1)
+
+    // 3. 顺序接力场景：先重新落盘 A 向量，再先提交 A → B（不兼容，同事务清库）紧接着提交 B → C（兼容），绝不残留 A 向量
+    await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointA),
+      embedFn: fakeCanaryEmbed,
+    })
+    await database.db.insert(entryEmbeddings).values({
+      entryId: entry.id,
+      model: 'shared-space-model',
+      contentHash: hash,
+      embedding: spaceAVec,
+    })
+    const stepAB = await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointB),
+      embedFn: fakeCanaryEmbed,
+    })
+    expect(stepAB.plan.action).toBe('purge')
+    const stepBC = await saveModelCatalogWithEmbeddingSync({
+      db: database.db,
+      masterKey,
+      patch: catalogPatch(endpointC),
+      embedFn: fakeCanaryEmbed,
+    })
+    expect(stepBC.plan).toMatchObject({ action: 'none', reason: 'canary_matched' })
+    expect(await database.db.select().from(entryEmbeddings)).toHaveLength(0)
+    expect(await countPendingBackfillEmbeddings(database.db, 'shared-space-model')).toBe(1)
   })
 })

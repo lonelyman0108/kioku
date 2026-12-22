@@ -18,6 +18,7 @@ import postgres from 'postgres'
 import type { MasterKey } from '../crypto/keyring'
 import { loggableError, postgresOptions, type Db } from '../db/client'
 import type { ServerLogger } from '../http/logger'
+import type { EmbeddingTransitionNotice } from '../embedding/catalogTransition'
 import { runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
 import { EMBED_BATCH } from '../embedding/worker'
 import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
@@ -151,6 +152,7 @@ export interface Jobs {
   enqueueEmbed(entryId: string): void
   enqueueBackfill(options?: BackfillEnqueueOptions): Promise<boolean>
   enqueueBackfillWithStatus?(options?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus>
+  applyEmbeddingTransition?(notice: EmbeddingTransitionNotice): Promise<void>
   getEmbeddingBackfillState?(): EmbeddingBackfillState
   cancelEmbeddingBackfill?(): Promise<boolean>
   enqueueExtraction(target: BufferedBucket, delaySeconds: number): Promise<void>
@@ -314,11 +316,76 @@ export async function startJobs(options: {
         ])
       : Promise.resolve()
 
+  const DRIFTED_BACKOFF_STEPS_SECONDS = [5, 15, 45, 120] as const
+  const DRIFTED_BACKOFF_TTL_MS = 10 * 60_000
+  const DRIFTED_BACKOFF_MAX_ENTRIES = 512
+  const driftedAttempts = new Map<string, { count: number; updatedAt: number }>()
+
+  const clearDriftedBackoff = (entryIds: readonly string[]) => {
+    for (const id of entryIds) driftedAttempts.delete(id)
+  }
+
+  const nextDriftedDelaySeconds = (entryId: string): number => {
+    const nowMs = Date.now()
+    if (driftedAttempts.size >= DRIFTED_BACKOFF_MAX_ENTRIES) {
+      for (const [key, item] of driftedAttempts) {
+        if (nowMs - item.updatedAt > DRIFTED_BACKOFF_TTL_MS) {
+          driftedAttempts.delete(key)
+        }
+      }
+      while (driftedAttempts.size >= DRIFTED_BACKOFF_MAX_ENTRIES) {
+        const oldest = driftedAttempts.keys().next().value
+        if (!oldest) break
+        driftedAttempts.delete(oldest)
+      }
+    }
+    const prev = driftedAttempts.get(entryId)
+    const count = prev && nowMs - prev.updatedAt <= DRIFTED_BACKOFF_TTL_MS ? prev.count + 1 : 1
+    driftedAttempts.set(entryId, { count, updatedAt: nowMs })
+    const idx = Math.min(count - 1, DRIFTED_BACKOFF_STEPS_SECONDS.length - 1)
+    return DRIFTED_BACKOFF_STEPS_SECONDS[idx]!
+  }
+
+  let embedWorkerId: string | null = null
+  const embedWakeupTimers = new Map<number, ReturnType<typeof setTimeout>>()
+  const scheduleEmbedWakeup = (delaySeconds: number) => {
+    if (stopController.signal.aborted) return
+    const targetBucketSec = Math.ceil((Date.now() + delaySeconds * 1000) / 1000)
+    if (embedWakeupTimers.has(targetBucketSec)) return
+    const waitMs = Math.max(50, targetBucketSec * 1000 - Date.now() + 50)
+    const timer = setTimeout(() => {
+      embedWakeupTimers.delete(targetBucketSec)
+      if (!stopController.signal.aborted && embedWorkerId) {
+        boss.notifyWorker(embedWorkerId)
+      }
+    }, waitMs)
+    timer.unref?.()
+    embedWakeupTimers.set(targetBucketSec, timer)
+  }
+
   const enqueueEmbed = (entryId: string) =>
     void send(EMBED_ENTRY, { entryId } satisfies EmbedJobTarget)
-  const requeueDrifted = (entryIds: readonly string[]) => {
+
+  // 被行锁或并发写跳过的词条使用延迟 upsert 跨任务去重重试并做指数退避，失败时向上抛出由调用方感知
+  const requeueDrifted = async (entryIds: readonly string[]): Promise<void> => {
     if (stopController.signal.aborted) return
-    for (const id of new Set(entryIds)) enqueueEmbed(id)
+    for (const id of new Set(entryIds)) {
+      if (stopController.signal.aborted) return
+      const delaySeconds = nextDriftedDelaySeconds(id)
+      try {
+        await boss.upsert(EMBED_ENTRY, { entryId: id } satisfies EmbedJobTarget, {
+          singletonKey: `drifted:${id}`,
+          startAfter: delaySeconds,
+          retryLimit: 5,
+          retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
+          retryBackoff: true,
+        })
+      } catch (err: unknown) {
+        console.error('延迟重入队嵌入任务失败', loggableError(err))
+        throw err
+      }
+      scheduleEmbedWakeup(delaySeconds)
+    }
   }
 
   const backfill = createBackfillController({
@@ -327,6 +394,7 @@ export async function startJobs(options: {
     masterKey: options.masterKey,
     stopSignal: stopController.signal,
     requeueDrifted,
+    onEntriesCommitted: clearDriftedBackoff,
     trackIdSet,
     waitBriefly,
   })
@@ -538,6 +606,7 @@ export async function startJobs(options: {
     enqueueEmbed,
     enqueueBackfill: backfill.enqueue,
     enqueueBackfillWithStatus: backfill.enqueueWithStatus,
+    applyEmbeddingTransition: backfill.applyTransition,
     getEmbeddingBackfillState: backfill.getState,
     cancelEmbeddingBackfill: backfill.cancel,
     enqueueExtraction: async (target, delaySeconds) => {
@@ -619,7 +688,7 @@ export async function startJobs(options: {
 
   const entryService = new EntryService(options.db, options.masterKey, jobsApi)
 
-  await boss.work<EmbedJobTarget>(
+  embedWorkerId = await boss.work<EmbedJobTarget>(
     EMBED_ENTRY,
     { batchSize: EMBED_BATCH, burstWhenBatchFull: true },
     async (batch) => {
@@ -629,7 +698,10 @@ export async function startJobs(options: {
         batch.map((job) => job.data),
         stopController.signal,
         batch[0]?.id,
-        requeueDrifted,
+        {
+          onStaleSkipped: requeueDrifted,
+          onChunkCommitted: (_written, ids) => clearDriftedBackoff(ids),
+        },
       )
     },
   )
@@ -832,6 +904,8 @@ export async function startJobs(options: {
     ...jobsApi,
     stop: async () => {
       stopController.abort()
+      for (const timer of embedWakeupTimers.values()) clearTimeout(timer)
+      embedWakeupTimers.clear()
       await boss.stop({ graceful: true })
     },
   }

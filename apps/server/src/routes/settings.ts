@@ -17,9 +17,12 @@ import { sql } from 'drizzle-orm'
 
 import { consoleAuditActor } from '../audit/context'
 import { AuditService } from '../audit/service'
-import { resolveEmbeddingPurgePlan } from '../embedding/canary'
+import {
+  saveModelCatalogWithEmbeddingSync,
+  type EmbeddingTransitionNotice,
+} from '../embedding/catalogTransition'
 import { countPendingBackfillEmbeddings } from '../embedding/jobs'
-import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
+import { getEmbeddingCoverage } from '../embedding/worker'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { extractBaseUrlHost } from '../http/redact'
@@ -30,9 +33,9 @@ import {
   clearDreamScheduleFailurePauses,
   loadDreamState,
   loadModelCatalog,
+  loadResolvedModelForSlot,
   loadSavedProviderApiKey,
   resolveCatalogSlot,
-  saveModelCatalog,
   shouldAutoEnableDream,
   skipModelOnboarding,
   toPublicModelProviders,
@@ -91,7 +94,7 @@ const backfillRoute = createRoute({
   method: 'post',
   path: '/console/settings/embedding/backfill',
   tags: ['settings'],
-  summary: '触发缺失向量的后台补齐任务',
+  summary: '触发缺失或已过期向量的后台补齐任务',
   responses: {
     200: jsonResponse('入队结果', RebuildEmbeddingsResponse),
     503: jsonResponse('后台任务入队失败', ErrorResponse),
@@ -263,20 +266,23 @@ export function settingsRoutes(deps: Deps) {
       const body = c.req.valid('json')
       const hasCatalogPatch = body.providers !== undefined || body.bindings !== undefined
 
-      let triggerBackfill = false
+      let pendingTransition: EmbeddingTransitionNotice | null = null
       let chatNewlyEnabled = false
       let hadPreviousChatConfig = false
 
       if (hasCatalogPatch) {
-        const saved = await saveModelCatalog(
-          deps.db,
-          deps.masterKey,
-          {
+        const synced = await saveModelCatalogWithEmbeddingSync({
+          db: deps.db,
+          masterKey: deps.masterKey,
+          patch: {
             ...(body.providers !== undefined ? { providers: body.providers } : {}),
             ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
           },
-          localeOf(c),
-        )
+          locale: localeOf(c),
+          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
+        })
+        const { saved, transition } = synced
+        pendingTransition = transition
         const changes = summarizeCatalogChanges(saved.previous, saved.next)
         if (changes) {
           await audit.recordFailOpen({
@@ -288,25 +294,6 @@ export function settingsRoutes(deps: Deps) {
             targetId: 'models',
             meta: changes,
           })
-        }
-        const embeddingPlan = await resolveEmbeddingPurgePlan({
-          previousCatalog: saved.previous,
-          nextCatalog: saved.next,
-          previousEmbedding: saved.previousEmbedding,
-          nextEmbedding: saved.nextEmbedding,
-          masterKey: deps.masterKey,
-          locale: localeOf(c),
-          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
-        })
-        if (embeddingPlan.action === 'purge') {
-          await deps.jobs?.cancelEmbeddingBackfill?.()
-          const activeNextEmbedding = saved.nextEmbedding?.enabled ? saved.nextEmbedding : null
-          await purgeStaleEmbeddings(deps.db, embeddingPlan.keepModel, {
-            masterKey: deps.masterKey,
-            model: activeNextEmbedding?.model ?? null,
-            baseUrl: activeNextEmbedding?.baseUrl ?? null,
-          })
-          if (embeddingPlan.triggerBackfill) triggerBackfill = true
         }
         hadPreviousChatConfig = saved.hadPreviousChatConfig
         chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
@@ -328,8 +315,17 @@ export function settingsRoutes(deps: Deps) {
         await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
       }
 
-      if (triggerBackfill) {
-        void deps.jobs?.enqueueBackfill({ rescanOnConflict: true })
+      if (pendingTransition) {
+        if (deps.jobs?.applyEmbeddingTransition) {
+          await deps.jobs.applyEmbeddingTransition(pendingTransition)
+        } else {
+          if (pendingTransition.cancelRunning) {
+            await deps.jobs?.cancelEmbeddingBackfill?.()
+          }
+          if (pendingTransition.triggerBackfill) {
+            void deps.jobs?.enqueueBackfill({ rescanOnConflict: true })
+          }
+        }
       }
 
       return c.json(await buildModelsSettings(deps, localeOf(c)), 200)
@@ -370,21 +366,26 @@ export function settingsRoutes(deps: Deps) {
       return c.body(null, 204)
     })
     .openapi(backfillRoute, async (c) => {
-      const coverage = await getEmbeddingCoverage(deps.db, deps.masterKey)
-      if (!coverage.model) {
-        return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
-      }
       if (deps.jobs?.getEmbeddingBackfillState?.().running) {
         return c.json({ queued: 0, status: 'already_running' as const }, 200)
       }
-      const pending = await countPendingBackfillEmbeddings(deps.db, coverage.model)
+      const embeddingModel = await loadResolvedModelForSlot(
+        deps.db,
+        deps.masterKey,
+        'embedding',
+        null,
+      ).catch(() => null)
+      if (!embeddingModel) {
+        return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
+      }
+      const pending = await countPendingBackfillEmbeddings(deps.db, embeddingModel.model)
       if (pending === 0) {
         return c.json({ queued: 0, status: 'up_to_date' as const }, 200)
       }
       if (deps.jobs?.enqueueBackfillWithStatus) {
         const result = await deps.jobs.enqueueBackfillWithStatus({
           total: pending,
-          model: coverage.model,
+          model: embeddingModel.model,
         })
         if (result === 'failed') {
           return c.json({ error: t(localeOf(c), 'settings.backfillStartFailed') }, 503)
@@ -396,7 +397,10 @@ export function settingsRoutes(deps: Deps) {
           200,
         )
       }
-      const enqueued = await deps.jobs?.enqueueBackfill({ total: pending, model: coverage.model })
+      const enqueued = await deps.jobs?.enqueueBackfill({
+        total: pending,
+        model: embeddingModel.model,
+      })
       return c.json(
         enqueued === false
           ? { queued: 0, status: 'already_running' as const }

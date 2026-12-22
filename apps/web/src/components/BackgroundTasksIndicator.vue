@@ -450,13 +450,14 @@ watch(
           color: 'error',
         })
       } else if (bf.lastOutcome === 'ok') {
-        toast.add({
-          title:
-            bf.lastUpdatedCount > 0
-              ? tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
-              : tt('toastBackfillUpToDate'),
-          color: 'success',
-        })
+        const deferred = bf.lastDeferredCount ?? 0
+        const deferredOnly = bf.lastUpdatedCount === 0 && deferred > 0
+        const title = bf.lastUpdatedCount
+          ? tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
+          : deferredOnly
+            ? tt('toastBackfillDeferred', { count: deferred })
+            : tt('toastBackfillUpToDate')
+        toast.add({ title, color: deferredOnly ? 'neutral' : 'success' })
       }
     }
   },

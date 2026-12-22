@@ -24,7 +24,7 @@ export async function runEmbedBatch(
   targets: readonly EmbedJobTarget[],
   signal?: AbortSignal,
   jobId?: string,
-  onStaleSkipped?: (entryIds: readonly string[]) => void,
+  callbacks?: RunBackfillCallbacks,
 ): Promise<number> {
   return embedEntryIds(
     db,
@@ -36,7 +36,8 @@ export async function runEmbedBatch(
       purpose: 'embed_entry',
       triggerSource: 'system',
       ...(jobId ? { jobId } : {}),
-      ...(onStaleSkipped ? { onStaleSkipped } : {}),
+      ...(callbacks?.onStaleSkipped ? { onStaleSkipped: callbacks.onStaleSkipped } : {}),
+      ...(callbacks?.onChunkCommitted ? { onChunkCommitted: callbacks.onChunkCommitted } : {}),
     },
   )
 }
@@ -180,8 +181,9 @@ export async function countMissingEmbeddings(db: Db, model: string): Promise<num
 }
 
 export interface RunBackfillCallbacks {
-  onStaleSkipped?: ((entryIds: readonly string[]) => void) | undefined
-  onChunkCommitted?: ((writtenCount: number) => void) | undefined
+  onStaleSkipped?: ((entryIds: readonly string[]) => Promise<void> | void) | undefined
+  onChunkCommitted?:
+    ((writtenCount: number, writtenEntryIds: readonly string[]) => void) | undefined
 }
 
 // 补齐当前模型下缺失或内容哈希已漂移的全部活跃正式词条与带信号活跃会话摘要，并在嵌入文本版本升级完成后记录版本号
@@ -203,12 +205,16 @@ export async function runBackfillEmbeddings(
   const targetIds = await findPendingBackfillIds(db, conn.model, signal)
 
   let updated = 0
+  let hadDeferred = false
   if (targetIds.length && !signal?.aborted) {
     const callMeta = {
       purpose: 'embed_backfill' as const,
       triggerSource: 'system' as const,
       ...(jobId ? { jobId } : {}),
-      ...(callbacks?.onStaleSkipped ? { onStaleSkipped: callbacks.onStaleSkipped } : {}),
+      onStaleSkipped: async (entryIds: readonly string[]) => {
+        if (entryIds.length > 0) hadDeferred = true
+        await callbacks?.onStaleSkipped?.(entryIds)
+      },
       ...(callbacks?.onChunkCommitted ? { onChunkCommitted: callbacks.onChunkCommitted } : {}),
     }
     if (targetIds.length <= BACKFILL_EMBED_CHUNK_SIZE) {
@@ -247,7 +253,7 @@ export async function runBackfillEmbeddings(
     }
   }
 
-  if (needsVersionReindex && !signal?.aborted) {
+  if (needsVersionReindex && !signal?.aborted && !hadDeferred) {
     await markEmbeddingTextVersion(db, conn.model, EMBEDDING_TEXT_VERSION)
   }
   return updated
