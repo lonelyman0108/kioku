@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto'
-
 import {
   applyMarkdownSectionPatch,
   DEFAULT_LOCALE,
@@ -52,7 +50,19 @@ import {
   toPromptItem,
   type DreamExecutionResult,
 } from './dream'
-import { advanceDreamCheckedVersions } from './dreamBatch'
+import {
+  commitDreamBatchProposalsAndWatermarks,
+  DreamRunProposalTracker,
+  filterHabitCrossProposals,
+  normalizeEpisodeCrossProposals,
+} from './dreamBatch'
+import {
+  findAnchorPendingUpdateId,
+  habitClusterDiscriminator,
+  matchesHabitClusterSuggestions,
+} from './suggestionDedup'
+
+export { habitClusterDiscriminator }
 import {
   buildBootAuditMessages,
   buildClusterAuditMessages,
@@ -228,16 +238,6 @@ export function computeNormalizedCentroid(
   if (!Number.isFinite(scale) || scale <= 0) return null
   const out = sum.map((v) => v / scale)
   return out.every((v) => Number.isFinite(v)) ? out : null
-}
-
-export function habitClusterDiscriminator(
-  rows: readonly Pick<EntryRow, 'id' | 'version'>[],
-): string {
-  const key = rows
-    .map((r) => `${r.id}:${r.version}`)
-    .sort()
-    .join(',')
-  return `habit:${createHash('sha256').update(key).digest('hex').slice(0, 16)}`
 }
 
 // 对同场域且带偏好信号的会话摘要边做受限团聚簇（簇内成对相似且同场域），并强制要求至少跨 HABIT_MIN_DISTINCT_SESSIONS 次独立会话
@@ -1204,8 +1204,10 @@ export async function runCrossMemoryFunnel(
       if (anchorRow) {
         for (const peer of cluster) {
           if (peer.id === anchorRow.id) continue
-          const fromUpdateId = existingSuggestions.pendingByFingerprint.get(
-            suggestionFingerprint('update', [peer.id], [peer.version], `from:${anchorRow.shortId}`),
+          const fromUpdateId = findAnchorPendingUpdateId(
+            existingSuggestions.pendingByFingerprint,
+            peer,
+            anchorRow,
           )
           if (fromUpdateId) matchedPendingIds.push(fromUpdateId)
           const staleId = existingSuggestions.pendingByFingerprint.get(
@@ -1316,18 +1318,7 @@ export async function runCrossMemoryFunnel(
         }
 
         // 若该簇此前已生成过 update 或 distill_episode（无论目标记忆后续版本是否递增、是否仍在 Top-3 或仅选了簇内子集），一律跳过避免循环
-        const matchedExistingByDisc =
-          existingSuggestions.updateRecords.some(
-            (u) =>
-              suggestionFingerprint('update', [u.entryId], [u.version], clusterDisc) ===
-              u.fingerprint,
-          ) ||
-          existingSuggestions.distillRecords.some(
-            (d) =>
-              suggestionFingerprint('distill_episode', d.entryIds, d.entryVersions, clusterDisc) ===
-              d.fingerprint,
-          )
-        if (matchedExistingByDisc) continue
+        if (matchesHabitClusterSuggestions(existingSuggestions, clusterRows, clusterDisc)) continue
 
         // 若该簇已被某条历史/待确认/已驳回提炼建议覆盖，且剩余未覆盖摘要不足 2 次独立会话，则不再重复弹出
         const suppressedByExisting = existingSuggestions.distillRecords.some((d) => {
@@ -1677,6 +1668,7 @@ export async function runCrossMemoryFunnel(
   const failedItems: DreamFailedItem[] = []
   const failedShortSet = new Set<string>()
   const insertedIds: string[] = []
+  const proposalTracker = new DreamRunProposalTracker()
   let considered = 0
   let suggested = 0
   let succeededTasks = 0
@@ -1890,12 +1882,13 @@ export async function runCrossMemoryFunnel(
                       newText: patchResult.patch.newText,
                     },
                     actionDiscriminator: task.actionDiscriminator,
+                    sourceRefs: [{ id: task.seed.id, version: task.seed.version }],
                     reason: patchResult.patch.reason,
                   }
                   const id = await insertDreamProposal(db, proposal, byId, {
                     forceRegenerate: appliedOnly,
                   })
-                  if (id) {
+                  if (id && proposalTracker.recordInserted([id]).length) {
                     insertedIds.push(id)
                     suggested++
                   }
@@ -2073,44 +2066,31 @@ export async function runCrossMemoryFunnel(
         failedTasks++
         for (const r of taskRows) appendFailure(r, 'cross_memory', evaluated.reason)
       } else {
-        for (const prop of evaluated.proposals) {
-          let normalizedProp = prop
-          if (task.kind === 'habit') {
-            if (prop.kind === 'distill_episode') {
-              const chosenEps = prop.entryIds
-                .map((id) => byId.get(id))
-                .filter((r): r is EntryRow => r !== undefined && r.kind === 'episode')
-              if (
-                chosenEps.length < 2 ||
-                countDistinctHabitSessions(chosenEps) < HABIT_MIN_DISTINCT_SESSIONS
-              ) {
-                continue
-              }
-            } else if (prop.kind === 'update') {
-              const target = prop.entryIds[0] ? byId.get(prop.entryIds[0]) : undefined
-              if (!target || !canFlowRealmInto(target.realms, task.realms)) continue
-            }
-            normalizedProp = { ...prop, actionDiscriminator: task.clusterDiscriminator }
-          }
-          const id = await insertDreamProposal(db, normalizedProp, byId, {
+        const batchProposals =
+          task.kind === 'habit'
+            ? filterHabitCrossProposals(
+                evaluated.proposals,
+                byId,
+                task.realms,
+                task.clusterDiscriminator,
+                HABIT_MIN_DISTINCT_SESSIONS,
+                task.episodes,
+              )
+            : task.kind === 'episode'
+              ? normalizeEpisodeCrossProposals(evaluated.proposals, task.episode)
+              : evaluated.proposals
+        const { insertedIds: batchInserted, committedLinks } =
+          await commitDreamBatchProposalsAndWatermarks(db, {
+            watermarkRows: task.kind === 'episode' ? [task.episode] : [],
+            proposals: batchProposals,
+            rowById: byId,
             forceRegenerate: appliedOnly,
+            proposalTracker,
+            blockAllWatermarkEpisodesOnDrop: task.kind === 'episode',
           })
-          if (id) {
-            insertedIds.push(id)
-            suggested++
-          }
-          if (
-            normalizedProp.kind === 'link_entries' &&
-            normalizedProp.entryIds.length === 1 &&
-            normalizedProp.proposedLinks?.length
-          ) {
-            markLinkTargetsCovered(
-              normalizedProp.entryIds[0]!,
-              normalizedProp.proposedLinks.map((l) => l.targetShortId),
-            )
-          }
-        }
-        if (task.kind === 'episode') await advanceDreamCheckedVersions(db, [task.episode])
+        insertedIds.push(...batchInserted)
+        suggested += batchInserted.length
+        for (const item of committedLinks) markLinkTargetsCovered(item.entryId, item.targetShortIds)
         succeededTasks++
       }
     } catch (err) {

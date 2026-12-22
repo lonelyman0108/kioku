@@ -510,6 +510,8 @@ export async function extractEpisodeBatch(
               conn,
               {
                 episodeShortId: committed.row.shortId,
+                episodeId: committed.row.id,
+                episodeVersion: committed.row.version,
                 directives: newDirectives,
                 realms: group.realms,
                 envs: group.envs,
@@ -599,6 +601,8 @@ export async function extractEpisodeBatch(
         conn,
         {
           episodeShortId: created.shortId,
+          episodeId: created.id,
+          episodeVersion: created.version,
           directives: evaluated.data.directives,
           realms: group.realms,
           envs: group.envs,

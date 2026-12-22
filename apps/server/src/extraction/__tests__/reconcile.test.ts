@@ -197,8 +197,11 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
                     options.allEntries.map((e) => ({
                       id: e.id,
                       shortId: e.shortId,
+                      kind: e.kind,
                       version: e.version,
+                      dreamCheckedVersion: e.dreamCheckedVersion,
                       deletedAt: e.deletedAt,
+                      validTo: e.validTo,
                     })),
                   ),
               }),
@@ -246,14 +249,23 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
           })
         }
         if (projection && 'fingerprint' in projection && 'entryVersions' in projection) {
+          const empty = Promise.resolve([])
           return {
-            where: () => Promise.resolve([]),
+            where: () =>
+              Object.assign(empty, {
+                orderBy: () => ({
+                  for: () => Promise.resolve([]),
+                }),
+              }),
           }
         }
         if (projection && 'id' in projection && !('kind' in projection)) {
           return {
             where: () => ({
               limit: () => Promise.resolve([]),
+              orderBy: () => ({
+                for: () => Promise.resolve([]),
+              }),
             }),
           }
         }
@@ -263,6 +275,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
               limit: () => Promise.resolve([]),
             }),
             orderBy: () => ({
+              for: () => Promise.resolve([]),
               limit: () => Promise.resolve(storedPending),
             }),
           }),
@@ -595,7 +608,9 @@ describe('提示词语义时间对齐与 standard 更新防线', () => {
         workNeighbor.id,
         globalNeighbor.id,
       ])
-      expect(mixedRes.proposals[1]?.actionDiscriminator).toBe(`from:${globalChanged.shortId}`)
+      expect(mixedRes.proposals[1]?.actionDiscriminator).toBe(
+        `from:${globalChanged.shortId}:v${globalChanged.version}`,
+      )
     }
   })
 })
@@ -1394,6 +1409,49 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
     const reopenRes = await runSingleCrossCheck(clusterDb, null, anchor.shortId)
     const parsedReopen = SingleCrossCheckResponse.parse(reopenRes)
     expect(parsedReopen.suggestions.some((s) => s.id === peerUpdateId)).toBe(true)
+
+    // 3. 新版带版本区分符 from:<anchor>:v<ver> 待确认建议同样通过 matchedPendingIds 命中抽屉
+    const peerVersionedId = '91000000-0000-4000-8000-000000000003'
+    const peerVersionedFp = suggestionFingerprint(
+      'update',
+      [peer.id],
+      [peer.version],
+      `from:${anchor.shortId}:v${anchor.version}`,
+    )
+    const { db: versionedClusterDb } = makeFakeFunnelDb({
+      allEntries: [anchor, peer],
+      vectorPairs: [{ entry_a: anchor.id, entry_b: peer.id, sim: 0.9 }],
+      existingSuggestions: [
+        {
+          id: '91000000-0000-4000-8000-000000000002',
+          status: 'rejected',
+          fingerprint: clusterMergeFp,
+          kind: 'merge_duplicates',
+          entryIds: [anchor.id, peer.id],
+          entryVersions: [anchor.version, peer.version],
+        },
+        {
+          id: peerVersionedId,
+          status: 'pending',
+          fingerprint: peerVersionedFp,
+          kind: 'update',
+          entryIds: [peer.id],
+          entryVersions: [peer.version],
+        },
+      ],
+      singleTarget: anchor,
+    })
+    mockChatComplete.mockResolvedValueOnce({
+      content: JSON.stringify({ conflicts: [] }),
+      promptTokens: 80,
+      completionTokens: 10,
+    })
+    const reopenVersionedRes = await runSingleCrossCheck(versionedClusterDb, null, anchor.shortId)
+    expect(
+      SingleCrossCheckResponse.parse(reopenVersionedRes).suggestions.some(
+        (s) => s.id === peerVersionedId,
+      ),
+    ).toBe(true)
   })
 
   it('runCrossMemoryFunnel 按任务复杂度分流 organize/fast 槽位并将全部 repair_json 下沉至 fast', async () => {

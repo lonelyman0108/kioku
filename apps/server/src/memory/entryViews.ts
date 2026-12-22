@@ -12,6 +12,7 @@ import type { AccessScope } from '../access/scope'
 import { withTx, type Db } from '../db/client'
 import { entries } from '../db/schema'
 import { localizedMemoryError } from './errors'
+import { markManualCheckedEpisodeVersion } from './suggestionLocking'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -122,6 +123,7 @@ export async function markEpisodeDreamCheckedInDb(
       throw localizedMemoryError(400, locale, 'memory.markCheckedEpisodeOnly')
     }
     if (existing.dreamCheckedVersion >= existing.version) {
+      await markManualCheckedEpisodeVersion(tx, existing.id, existing.version)
       return toEntryView(existing)
     }
     const [updated] = await tx
@@ -129,6 +131,7 @@ export async function markEpisodeDreamCheckedInDb(
       .set({ dreamCheckedVersion: existing.version })
       .where(eq(entries.id, existing.id))
       .returning()
+    await markManualCheckedEpisodeVersion(tx, existing.id, existing.version)
     return toEntryView(updated!)
   })
 }

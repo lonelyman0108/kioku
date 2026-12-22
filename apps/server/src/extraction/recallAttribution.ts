@@ -146,7 +146,7 @@ export async function loadReadableRecalledEntries(
   return ordered
 }
 
-// 单条批量 UPDATE 同步累加召回注入与实际采纳计数；不改动 version 与 updated_at，避免破坏待确认建议乐观锁与编辑时间
+// 单条 SQL 内先按 entries.id ASC 锁定目标行再累加召回注入与采纳计数；不改动 version 与 updated_at，避免死锁及破坏乐观锁
 export async function recordRecallAttribution(
   db: Db,
   injectedShortIds: readonly string[],
@@ -169,11 +169,17 @@ export async function recordRecallAttribution(
       lastRecalledAt: now,
     })
     .where(
-      and(
-        sql`${entries.shortId} = any(${textArraySql(injected)})`,
-        eq(entries.kind, 'entry'),
-        isNull(entries.deletedAt),
-      ),
+      sql`${entries.id} in (
+        select locked.id from (
+          select ${entries.id} as id
+          from ${entries}
+          where ${entries.shortId} = any(${textArraySql(injected)})
+            and ${entries.kind} = 'entry'
+            and ${entries.deletedAt} is null
+          order by ${entries.id} asc
+          for update
+        ) as locked
+      )`,
     )
 
   return { injected: injected.length, used: used.length }

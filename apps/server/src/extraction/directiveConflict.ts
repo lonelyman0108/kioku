@@ -38,6 +38,8 @@ const PATCH_HEADING_MAX = 200
 
 export interface DetectDirectiveConflictsParams {
   episodeShortId: string
+  episodeId?: string | undefined
+  episodeVersion?: number | undefined
   directives: readonly string[]
   realms: readonly string[]
   envs: readonly string[]
@@ -370,6 +372,11 @@ export async function detectDirectiveConflicts(
     ) {
       continue
     }
+    const hasEpisodeVersion =
+      Boolean(params.episodeId) &&
+      typeof params.episodeVersion === 'number' &&
+      Number.isInteger(params.episodeVersion) &&
+      params.episodeVersion >= 1
     const proposal: ParsedDreamProposal = {
       kind: 'update',
       entryIds: [target.id],
@@ -388,7 +395,12 @@ export async function detectDirectiveConflicts(
       proposedLinks: null,
       proposedBootMode: null,
       proposedPatch: patched.proposedPatch,
-      actionDiscriminator: `from:${sourceShortId}`,
+      actionDiscriminator: hasEpisodeVersion
+        ? `from:${sourceShortId}:v${params.episodeVersion!}`
+        : `from:${sourceShortId}`,
+      ...(hasEpisodeVersion
+        ? { sourceRefs: [{ id: params.episodeId!, version: params.episodeVersion! }] }
+        : {}),
       priority: DIRECTIVE_CONFLICT_PRIORITY,
       reason: item.reason,
     }
