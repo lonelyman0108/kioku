@@ -73,6 +73,8 @@ export function createBackfillController(deps: {
   let pendingNeedsBackfill = false
   let rescanRequested = false
   let latestConfigSeq = 0
+  // 独立追踪真实影响嵌入槽位的配置提交序号，避免无关对话模型保存重置或吞掉嵌入重试预算
+  let latestEmbeddingChangeSeq = 0
   let latestEmbeddingActive = true
   let latestBackfillTriggeredSeq = 0
   let activeBackfillSeq = 0
@@ -83,7 +85,6 @@ export function createBackfillController(deps: {
   let enqueueRetry: { seq: number; attempts: number } = { seq: 0, attempts: 0 }
   let requeueRetry: { seq: number; attempts: number } = { seq: 0, attempts: 0 }
   let retryTimer: ReturnType<typeof setTimeout> | null = null
-  let pendingRetryReason: RetryReason | null = null
   let pendingWatchdogTimer: ReturnType<typeof setTimeout> | null = null
   let abortController: AbortController | null = null
   let runPromise: Promise<void> | null = null
@@ -127,16 +128,15 @@ export function createBackfillController(deps: {
     } = {},
   ) => {
     retryGen += 1
-    pendingRetryReason = null
     if (retryTimer !== null) {
       clearTimeout(retryTimer)
       retryTimer = null
     }
     if (opts.resetEnqueueBudget) {
-      enqueueRetry = { seq: latestConfigSeq, attempts: 0 }
+      enqueueRetry = { seq: latestEmbeddingChangeSeq, attempts: 0 }
     }
     if (opts.resetRequeueBudget) {
-      requeueRetry = { seq: latestConfigSeq, attempts: 0 }
+      requeueRetry = { seq: latestEmbeddingChangeSeq, attempts: 0 }
     }
   }
 
@@ -181,7 +181,6 @@ export function createBackfillController(deps: {
     if (budget.attempts >= retryDelaysMs.length) return
     const delayMs = retryDelaysMs[budget.attempts]!
     budget.attempts += 1
-    pendingRetryReason = reason
     const myGen = retryGen
     retryTimer = setTimeout(() => {
       retryTimer = null
@@ -189,11 +188,10 @@ export function createBackfillController(deps: {
         if (myGen !== retryGen || deps.stopSignal.aborted || !latestEmbeddingActive) {
           return
         }
-        pendingRetryReason = null
         const status = await enqueueUnlocked({ rescanOnConflict: true })
         if (status === 'enqueued' || status === 'already_running') {
           latestBackfillTriggeredSeq = Math.max(latestBackfillTriggeredSeq, targetSeq)
-          enqueueRetry = { seq: latestConfigSeq, attempts: 0 }
+          enqueueRetry = { seq: latestEmbeddingChangeSeq, attempts: 0 }
         } else {
           scheduleRetryUnlocked('enqueue', targetSeq)
         }
@@ -240,7 +238,7 @@ export function createBackfillController(deps: {
         if (shouldReconcile && latestEmbeddingActive && !deps.stopSignal.aborted) {
           const status = await enqueueUnlocked({ rescanOnConflict: false })
           if (status === 'failed') {
-            scheduleRetryUnlocked('enqueue', latestConfigSeq)
+            scheduleRetryUnlocked('enqueue', latestEmbeddingChangeSeq)
           }
         }
       })
@@ -492,30 +490,18 @@ export function createBackfillController(deps: {
 
   // 按事务提交序号有序应用配置切换后的取消与回填副作用，禁止过期停用取消较新启用模型的补齐任务
   const applyTransition = async (notice: EmbeddingTransitionNotice): Promise<void> => {
+    const isEmbeddingChange =
+      notice.cancelRunning || notice.triggerBackfill || !notice.embeddingActive
     const cancelAction = await withLock(async () => {
       const observedUserCancelGen = userCancelGen
       if (notice.seq > latestConfigSeq) {
-        const carriedReason = pendingRetryReason
         latestConfigSeq = notice.seq
         latestEmbeddingActive = notice.embeddingActive
-        const embeddingUnchangedAndActive =
-          notice.embeddingActive && !notice.cancelRunning && !notice.triggerBackfill
-        if (embeddingUnchangedAndActive) {
-          // 嵌入配置未变时同步迁移两类预算序号并保留已消耗次数，防止无关保存重置补偿上限或赠送预算
-          enqueueRetry.seq = latestConfigSeq
-          requeueRetry.seq = latestConfigSeq
-          if (carriedReason !== null) {
-            invalidateRetriesUnlocked({
-              resetEnqueueBudget: false,
-              resetRequeueBudget: false,
-            })
-            const carriedBudget = carriedReason === 'enqueue' ? enqueueRetry : requeueRetry
-            carriedBudget.attempts = Math.max(0, carriedBudget.attempts - 1)
-            scheduleRetryUnlocked(carriedReason, latestConfigSeq)
-          }
-        } else {
-          invalidateRetriesUnlocked({ resetEnqueueBudget: true, resetRequeueBudget: true })
-        }
+      }
+      // 仅当真实嵌入配置变更序号前进时作废旧回调并重置重试预算；无关对话模型保存完全不干扰重试状态与预算
+      if (isEmbeddingChange && notice.seq > latestEmbeddingChangeSeq) {
+        latestEmbeddingChangeSeq = notice.seq
+        invalidateRetriesUnlocked({ resetEnqueueBudget: true, resetRequeueBudget: true })
       }
       if (!notice.cancelRunning) {
         return { promise: null as Promise<void> | null, observedUserCancelGen }
@@ -537,10 +523,13 @@ export function createBackfillController(deps: {
     await withLock(async () => {
       if (userCancelGen !== cancelAction.observedUserCancelGen) return
       if (!latestEmbeddingActive) return
-      if (notice.seq < latestConfigSeq && latestBackfillTriggeredSeq >= latestConfigSeq) {
+      if (
+        notice.seq < latestEmbeddingChangeSeq &&
+        latestBackfillTriggeredSeq >= latestEmbeddingChangeSeq
+      ) {
         return
       }
-      const targetSeq = latestConfigSeq
+      const targetSeq = latestEmbeddingChangeSeq
       const status = await enqueueUnlocked({ rescanOnConflict: true })
       if (status === 'enqueued' || status === 'already_running') {
         latestBackfillTriggeredSeq = Math.max(latestBackfillTriggeredSeq, targetSeq)
@@ -672,19 +661,19 @@ export function createBackfillController(deps: {
         pendingNeedsBackfill = false
         clearPendingWatchdog()
         if (!requeueFailed && !runAbort.signal.aborted) {
-          requeueRetry = { seq: latestConfigSeq, attempts: 0 }
+          requeueRetry = { seq: latestEmbeddingChangeSeq, attempts: 0 }
         }
         if (deps.stopSignal.aborted || !latestEmbeddingActive) return
         if (shouldRescanAfter) {
           const status = await enqueueUnlocked({ rescanOnConflict: false })
           if (status === 'failed') {
-            scheduleRetryUnlocked('enqueue', latestConfigSeq)
+            scheduleRetryUnlocked('enqueue', latestEmbeddingChangeSeq)
           }
           return
         }
         if (requeueFailed && !runAbort.signal.aborted) {
           // 延迟重试投递失败时按独立补偿预算挂载有限退避重扫，避免无限循环或跨配置耗尽预算
-          scheduleRetryUnlocked('requeue', latestConfigSeq)
+          scheduleRetryUnlocked('requeue', latestEmbeddingChangeSeq)
         }
       })
       resolveRunDone()

@@ -623,6 +623,118 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
     stop.abort()
   })
 
+  it('旧模型耗尽重试预算后，若 seq=3 无关保存先于 seq=2 新模型切换到达，新模型仍独立获得完整重试与补偿预算', async () => {
+    // 场景 A：新模型首次入队瞬时失败，随后恢复
+    const mockA = createMockBoss({ failUpsertTimes: 4 })
+    const stopA = new AbortController()
+    const ctrlA = createBackfillController({
+      boss: mockA.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stopA.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [10, 10],
+    })
+
+    // 1. seq=1 耗尽首次 + 2 次重试（前 3 次 upsert 均失败）
+    await ctrlA.applyTransition({
+      seq: 1,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(mockA.upsertCalls.length).toBe(3)
+    expect(mockA.jobs.size).toBe(0)
+
+    // 2. seq=3 无关对话配置保存先于 seq=2 到达
+    await ctrlA.applyTransition({
+      seq: 3,
+      cancelRunning: false,
+      triggerBackfill: false,
+      embeddingActive: true,
+    })
+
+    // 3. seq=2 真实嵌入切换迟到：首次入队失败（第 4 次），须使用独立重置的预算在第 5 次成功入队
+    await ctrlA.applyTransition({
+      seq: 2,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mockA.jobs.size).toBe(1)
+    stopA.abort()
+
+    // 场景 B：旧模型耗尽补偿预算后，seq=3 无关保存先到、seq=2 新模型切换后到，新模型仍享完整补偿次数
+    const mockB = createMockBoss()
+    const stopB = new AbortController()
+    let runsB = 0
+    const ctrlB = createBackfillController({
+      boss: mockB.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stopB.signal,
+      requeueDrifted: async () => {
+        throw new Error('persistent embed-entry upsert failure')
+      },
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [10, 10],
+      runBackfill: async (_db, _mk, _sig, _onProg, _jobId, cbs) => {
+        runsB += 1
+        await cbs?.onStaleSkipped?.(['e-1'])
+        return 0
+      },
+    })
+
+    // seq=1 耗尽 1 + 2 = 3 次执行
+    await ctrlB.applyTransition({
+      seq: 1,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      const created = [...mockB.jobs.values()].find((j) => j.state === 'created')
+      if (created) {
+        created.state = 'active'
+        await ctrlB.handleJob({ id: created.id })
+        created.state = 'completed'
+      }
+    }
+    expect(runsB).toBe(3)
+
+    // seq=3 无关保存先到，seq=2 新模型切换后到
+    await ctrlB.applyTransition({
+      seq: 3,
+      cancelRunning: false,
+      triggerBackfill: false,
+      embeddingActive: true,
+    })
+    await ctrlB.applyTransition({
+      seq: 2,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      const created = [...mockB.jobs.values()].find((j) => j.state === 'created')
+      if (created) {
+        created.state = 'active'
+        await ctrlB.handleJob({ id: created.id })
+        created.state = 'completed'
+      }
+    }
+    // seq=2 独立获得完整 1 + 2 = 3 次执行，合计 6 次
+    expect(runsB).toBe(6)
+    stopB.abort()
+  })
+
   it('配置过渡等待旧任务退出期间用户显式取消，过渡恢复后不得再次创建新任务', async () => {
     const mock = createMockBoss()
     const stop = new AbortController()
