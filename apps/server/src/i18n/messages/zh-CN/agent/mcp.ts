@@ -11,6 +11,8 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.deletedBacklinksMore': '- 其余 {count} 条已省略，可按短 ID 检索定位',
 
   'agent.mcp.exact.empty': '未找到包含「{query}」的精确匹配（共 0 条）。',
+  'agent.mcp.exact.sceneFilterHint':
+    '提示：当前场景筛选下没有匹配项，可移除 env / realm / project / runtime 筛选后重试。',
   'agent.mcp.exact.hybridFallbackHint':
     '提示：未找到字面完全匹配；如需语义或主题检索，请改用默认 mode: "hybrid"。',
   'agent.mcp.exact.outOfRange': '精确匹配共 {total} 条，当前偏移 offset={offset} 已超出结果范围。',
@@ -146,11 +148,13 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.search.limit': '返回条数，默认 10（hybrid 最多 30，exact 最多 50）',
   'agent.mcp.tool.search.offset': '分页偏移量，仅 mode="exact" 生效（默认 0，上限 5000）',
   'agent.mcp.tool.search.env':
-    '环境条件（hybrid 作临时焦点排序，exact 按环境标签过滤），如 mac、win、linux',
+    '环境条件（hybrid 作临时焦点排序；exact 严格按环境标签过滤，不含未标环境的记忆），如 mac、win、linux',
   'agent.mcp.tool.search.realm':
-    '场域条件（hybrid 作临时焦点排序，exact 按场域标签过滤；均不放宽密钥授权边界）',
-  'agent.mcp.tool.search.project': '项目条件（hybrid 作临时焦点排序，exact 按项目标签过滤）',
-  'agent.mcp.tool.search.runtime': '客户端条件（hybrid 作临时焦点排序，exact 按客户端标签过滤）',
+    '场域条件（hybrid 作临时焦点排序；exact 严格按场域标签过滤，不含未标场域的记忆；均不放宽密钥授权边界）',
+  'agent.mcp.tool.search.project':
+    '项目条件（hybrid 作临时焦点排序；exact 严格按项目标签过滤，不含未标项目的记忆）',
+  'agent.mcp.tool.search.runtime':
+    '客户端条件（hybrid 作临时焦点排序；exact 严格按客户端标签过滤，不含未标客户端的记忆）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间与双链邻居；支持先看大纲或按二级小节直取',

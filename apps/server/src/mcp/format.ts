@@ -501,6 +501,7 @@ export function formatCredentialRevealText(
 
 export interface FormatExactSearchOptions {
   query: string
+  hasExplicitSceneFilter?: boolean | undefined
   locale?: Locale | undefined
 }
 
@@ -517,11 +518,14 @@ export function formatExactSearchResponse(
         offset: res.offset,
       })
     }
-    const base = t(locale, 'agent.mcp.exact.empty', { query: oneLine(trimmedQuery) })
-    if (shouldHintHybridFallback(trimmedQuery)) {
-      return `${base}\n${t(locale, 'agent.mcp.exact.hybridFallbackHint')}`
+    const lines = [t(locale, 'agent.mcp.exact.empty', { query: oneLine(trimmedQuery) })]
+    if (options.hasExplicitSceneFilter) {
+      lines.push(t(locale, 'agent.mcp.exact.sceneFilterHint'))
     }
-    return base
+    if (shouldHintHybridFallback(trimmedQuery)) {
+      lines.push(t(locale, 'agent.mcp.exact.hybridFallbackHint'))
+    }
+    return lines.join('\n')
   }
 
   const start = res.offset + 1

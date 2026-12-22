@@ -197,7 +197,52 @@ describe('exactSearch 纯逻辑单元校验', () => {
       { query: 'm-999zzz', locale: 'en' },
     )
     expect(shortEmptyEn).not.toContain('mode: "hybrid"')
+    expect(shortEmptyEn).not.toContain('scope filter')
     expect(shortEmptyEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 显式场景筛选且 total=0 时三语输出中性移除筛选重试提示，与 hybrid 提示正交共存；偏移越界与非空结果不触发
+    const filteredShortCn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'm-999zzz', hasExplicitSceneFilter: true, locale: 'zh-CN' },
+    )
+    const filteredShortTw = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'm-999zzz', hasExplicitSceneFilter: true, locale: 'zh-TW' },
+    )
+    const filteredShortEn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'm-999zzz', hasExplicitSceneFilter: true, locale: 'en' },
+    )
+    expect(filteredShortCn).toContain('当前场景筛选下没有匹配项')
+    expect(filteredShortCn).not.toContain('mode: "hybrid"')
+    expect(filteredShortTw).toContain('目前場景篩選下沒有符合項目')
+    expect(filteredShortTw).not.toContain('mode: "hybrid"')
+    expect(filteredShortEn).toContain('retry without env, realm, project, or runtime filters')
+    expect(filteredShortEn).not.toContain('mode: "hybrid"')
+    expect(filteredShortEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const filteredLongEn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'deploy checklist', hasExplicitSceneFilter: true, locale: 'en' },
+    )
+    expect(filteredLongEn).toContain('retry without env, realm, project, or runtime filters')
+    expect(filteredLongEn).toContain('mode: "hybrid"')
+    expect(filteredLongEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const filteredOutOfRangeEn = formatExactSearchResponse(
+      { total: 5, offset: 10, candidates: [] },
+      { query: 'deploy', hasExplicitSceneFilter: true, locale: 'en' },
+    )
+    expect(filteredOutOfRangeEn).toContain('offset=10')
+    expect(filteredOutOfRangeEn).not.toContain('scope filter')
+    expect(filteredOutOfRangeEn).not.toContain('mode: "hybrid"')
+
+    const filteredNonEmptyEn = formatExactSearchResponse(sampleResult, {
+      query: 'legacy.example.com',
+      hasExplicitSceneFilter: true,
+      locale: 'en',
+    })
+    expect(filteredNonEmptyEn).not.toContain('scope filter')
 
     const longEmptyCn = formatExactSearchResponse(
       { total: 0, offset: 0, candidates: [] },
