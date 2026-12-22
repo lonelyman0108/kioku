@@ -58,6 +58,7 @@ import {
   filterHabitCrossProposals,
   normalizeEpisodeCrossProposals,
 } from './dreamBatch'
+import { findAnchorPendingUpdateId } from './suggestionDedup'
 import {
   buildBootAuditMessages,
   buildClusterAuditMessages,
@@ -1209,8 +1210,10 @@ export async function runCrossMemoryFunnel(
       if (anchorRow) {
         for (const peer of cluster) {
           if (peer.id === anchorRow.id) continue
-          const fromUpdateId = existingSuggestions.pendingByFingerprint.get(
-            suggestionFingerprint('update', [peer.id], [peer.version], `from:${anchorRow.shortId}`),
+          const fromUpdateId = findAnchorPendingUpdateId(
+            existingSuggestions.pendingByFingerprint,
+            peer,
+            anchorRow,
           )
           if (fromUpdateId) matchedPendingIds.push(fromUpdateId)
           const staleId = existingSuggestions.pendingByFingerprint.get(

@@ -23,12 +23,12 @@ import {
   classifySameSourceUpdate,
   MAX_MERGED_REASON_CHARS,
   mergeProposedLinks,
+  mergeSecretWarnings,
   mergeSuggestionReasons,
   suggestionFingerprint,
-  VERSIONED_SOURCE_DISC_RE,
 } from './suggestionDedup'
 
-export { mergeProposedLinks, mergeSuggestionReasons, suggestionFingerprint }
+export { mergeProposedLinks, mergeSecretWarnings, mergeSuggestionReasons, suggestionFingerprint }
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -224,7 +224,7 @@ export async function insertDreamProposalInLockedTx(
             entryVersions: [lockedTarget.version],
             proposedLinks: incomingOnly,
             proposedChangeSummary: prop.proposedChangeSummary,
-            secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+            secretWarnings: mergeSecretWarnings(null, prop.secretWarnings),
             priority: prop.priority ?? 0,
             reason: nextReason,
             fingerprint: nextFingerprint,
@@ -275,11 +275,16 @@ export async function insertDreamProposalInLockedTx(
         }
       }
 
+      const mergedSecretWarnings = mergeSecretWarnings(
+        existingPending.secretWarnings,
+        prop.secretWarnings,
+      )
       await tx
         .update(dreamSuggestions)
         .set({
           entryVersions: [lockedTarget.version],
           proposedLinks: merged,
+          secretWarnings: mergedSecretWarnings,
           priority: Math.max(existingPending.priority, prop.priority ?? 0),
           reason: mergedReason,
           fingerprint: nextFingerprint,
@@ -320,7 +325,7 @@ export async function insertDreamProposalInLockedTx(
         proposedLinks: incomingOnly,
         proposedBootMode: null,
         proposedPatch: null,
-        secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+        secretWarnings: mergeSecretWarnings(null, prop.secretWarnings),
         priority: prop.priority ?? 0,
         reason: clipChars(prop.reason.trim(), MAX_MERGED_REASON_CHARS),
         fingerprint: freshFp,
@@ -378,34 +383,36 @@ export async function insertDreamProposalInLockedTx(
     .orderBy(asc(dreamSuggestions.id))
     .for('update')
 
+  const incomingPriority = prop.priority ?? 0
   const existingSameFp = lockedSugs.find((r) => r.fingerprint === fingerprint)
+  let deleteSameFpId: string | null = null
   if (existingSameFp) {
-    if (!forceRegenerate || existingSameFp.status === 'applied') return null
-    await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, existingSameFp.id))
+    if (existingSameFp.status === 'applied') return null
+    if (existingSameFp.status === 'pending') {
+      if (existingSameFp.priority > incomingPriority) return null
+      if (existingSameFp.priority < incomingPriority || forceRegenerate) {
+        deleteSameFpId = existingSameFp.id
+      } else {
+        return null
+      }
+    } else {
+      if (!forceRegenerate) return null
+      deleteSameFpId = existingSameFp.id
+    }
   }
 
-  // 同目标互斥建议写入前自动清理旧 pending；对同来源 update 严守版本单调与高优先级保护（指令冲突不被同版低优覆盖）
+  // 同目标互斥建议统一在删除/淘汰前完成版本单调性与高优先级裁决，避免被拒绝写入提前改动库内记录
+  let supersededIds: string[] = []
   if (isSingleTargetSuperseding) {
     const remainingPending = lockedSugs.filter(
       (r) => r.status === 'pending' && r.id !== existingSameFp?.id,
     )
-    let supersededIds: string[] = []
     if (prop.kind === 'update') {
-      const incomingPriority = prop.priority ?? 0
-      const incomingVerMatch = prop.actionDiscriminator
-        ? VERSIONED_SOURCE_DISC_RE.exec(prop.actionDiscriminator)
-        : null
-      const incomingVer = incomingVerMatch ? Number(incomingVerMatch[2]!) : null
       for (const row of remainingPending) {
         const rel = classifySameSourceUpdate(row, prop.actionDiscriminator)
         if (rel === 'unrelated') continue
         if (rel === 'newer') return null
-        if (
-          !forceRegenerate &&
-          row.priority > incomingPriority &&
-          (rel === 'same' ||
-            (rel === 'legacy_unversioned' && (incomingVer === null || incomingVer <= 1)))
-        ) {
+        if (row.priority > incomingPriority && (rel === 'same' || rel === 'legacy_unversioned')) {
           return null
         }
         supersededIds.push(row.id)
@@ -413,18 +420,21 @@ export async function insertDreamProposalInLockedTx(
     } else {
       supersededIds = remainingPending.map((row) => row.id)
     }
+  }
 
-    if (supersededIds.length) {
-      if (forceRegenerate) {
-        await tx
-          .delete(dreamSuggestions)
-          .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(supersededIds)})`)
-      } else {
-        await tx
-          .update(dreamSuggestions)
-          .set({ status: 'rejected', decidedAt: now })
-          .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(supersededIds)})`)
-      }
+  if (deleteSameFpId) {
+    await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, deleteSameFpId))
+  }
+  if (supersededIds.length) {
+    if (forceRegenerate) {
+      await tx
+        .delete(dreamSuggestions)
+        .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(supersededIds)})`)
+    } else {
+      await tx
+        .update(dreamSuggestions)
+        .set({ status: 'rejected', decidedAt: now })
+        .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(supersededIds)})`)
     }
   }
 

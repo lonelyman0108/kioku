@@ -832,10 +832,7 @@ export function evaluateDreamResponse(
         const sourceItem = catalog.get(sourceSid)
         if (!sourceItem || sourceItem.shortId === resolved[0]!.shortId) continue
         if (!canFlowRealmInto(resolved[0]!.realms, sourceItem.realms)) continue
-        actionDiscriminator =
-          sourceItem.kind === 'episode'
-            ? `from:${sourceSid}:v${sourceItem.version}`
-            : `from:${sourceSid}`
+        actionDiscriminator = `from:${sourceSid}:v${sourceItem.version}`
         sourceRefs = [{ id: sourceItem.id, version: sourceItem.version }]
       } else if (normalizedChangedShortIds) {
         if (!normalizedChangedShortIds.has(resolved[0]!.shortId)) {

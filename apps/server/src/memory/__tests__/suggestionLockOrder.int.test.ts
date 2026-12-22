@@ -8,6 +8,7 @@ import {
   commitDreamBatchProposalsAndWatermarks,
   DreamRunProposalTracker,
   filterHabitCrossProposals,
+  normalizeEpisodeCrossProposals,
   toPromptItem,
 } from '../../extraction/dreamBatch'
 import {
@@ -65,6 +66,7 @@ async function holdEntryLock(
   const releasePromise = new Promise<((tx: Tx) => Promise<void>) | undefined>((resolve) => {
     releaseFn = resolve
   })
+  let readySettled = false
   let readyFn!: (pid: number) => void
   let rejectReady!: (err: unknown) => void
   const readyPromise = new Promise<number>((resolve, reject) => {
@@ -75,12 +77,17 @@ async function holdEntryLock(
     .transaction(async (tx) => {
       const [pidRow] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)
       await tx.select({ id: entries.id }).from(entries).where(eq(entries.id, entryId)).for('update')
+      readySettled = true
       readyFn(pidRow!.pid)
       const beforeCommit = await releasePromise
       if (beforeCommit) await beforeCommit(tx)
     })
     .catch((err) => {
-      rejectReady(err)
+      if (!readySettled) {
+        readySettled = true
+        rejectReady(err)
+        return
+      }
       throw err
     })
   const holderPid = await readyPromise
@@ -1888,5 +1895,512 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     const sweepRes2 = await sweepPromise2
     expect(sweepRes2.appliedShortIds).toEqual([])
     expect(sweepRes2.skipped).toBe(1)
+  })
+
+  it('统一同指纹高优裁决、正式来源版本化、多摘要批量淘汰、跨子任务明文告警合并及摘要区分符覆盖', async () => {
+    const svc = makeService()
+    const baseUpdate: ParsedDreamProposal = {
+      kind: 'update',
+      entryIds: [],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: '修订正文。',
+      proposedDisclosure: null,
+      proposedChangeSummary: '更新正文',
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: null,
+      proposedBootMode: null,
+      reason: '来源更新',
+    }
+
+    // 1. 同指纹优先级裁决：普通建议先落库 -> 迟到高优指令冲突升级替换；高优先落库 -> forceRegenerate 低优不降级；无版本历史高优不受低优淘汰
+    const docSameFp = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '同指纹优先级目标', content: '旧正文。', realms: ['work'] }),
+      )
+    ).entry
+    const sameFpMap = new Map([[docSameFp.id, { id: docSameFp.id, version: 1 }]])
+    const sameDisc = `from:m-dqr345:v${2}`
+    const lowFirstId = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [docSameFp.id],
+        proposedTitle: docSameFp.title,
+        proposedContent: '低优修订。',
+        actionDiscriminator: sameDisc,
+        priority: 0,
+      },
+      sameFpMap,
+    )
+    expect(lowFirstId).toBeTruthy()
+    const upgradedId = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [docSameFp.id],
+        proposedTitle: docSameFp.title,
+        proposedContent: '指令冲突高优修订。',
+        actionDiscriminator: sameDisc,
+        priority: DIRECTIVE_CONFLICT_PRIORITY,
+      },
+      sameFpMap,
+    )
+    expect(upgradedId).toBeTruthy()
+    expect(upgradedId).not.toBe(lowFirstId)
+    // 强制重跑低优同指纹或同版本 reconcile 均不得覆盖高优指令冲突待确认建议
+    expect(
+      await insertDreamProposal(
+        database.db,
+        {
+          ...baseUpdate,
+          entryIds: [docSameFp.id],
+          proposedTitle: docSameFp.title,
+          proposedContent: '强制低优覆盖尝试。',
+          actionDiscriminator: sameDisc,
+          priority: 0,
+        },
+        sameFpMap,
+        { forceRegenerate: true },
+      ),
+    ).toBeNull()
+    expect(
+      await insertDreamProposal(
+        database.db,
+        {
+          ...baseUpdate,
+          entryIds: [docSameFp.id],
+          proposedTitle: docSameFp.title,
+          proposedContent: '强制同版对账覆盖尝试。',
+          actionDiscriminator: `reconcile:m-dqr345:v${2}`,
+          priority: 0,
+        },
+        sameFpMap,
+        { forceRegenerate: true },
+      ),
+    ).toBeNull()
+    const [keptHigh] = await database.db
+      .select({ priority: dreamSuggestions.priority, content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${docSameFp.id}::uuid = any(entry_ids)`),
+      )
+    expect(keptHigh).toEqual({
+      priority: DIRECTIVE_CONFLICT_PRIORITY,
+      content: '指令冲突高优修订。',
+    })
+
+    // 升级前遗留的无版本高优建议：即使来源已到第二版，低优普通建议也不得淘汰它
+    const docLegacyHigh = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '历史无版本高优目标', content: '旧正文。', realms: ['work'] }),
+      )
+    ).entry
+    const legacyHighMap = new Map([[docLegacyHigh.id, { id: docLegacyHigh.id, version: 1 }]])
+    const legacyHighId = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [docLegacyHigh.id],
+        proposedTitle: docLegacyHigh.title,
+        proposedContent: '历史无版本指令冲突建议。',
+        actionDiscriminator: 'from:m-dqr456',
+        priority: DIRECTIVE_CONFLICT_PRIORITY,
+      },
+      legacyHighMap,
+    )
+    expect(legacyHighId).toBeTruthy()
+    expect(
+      await insertDreamProposal(
+        database.db,
+        {
+          ...baseUpdate,
+          entryIds: [docLegacyHigh.id],
+          proposedTitle: docLegacyHigh.title,
+          proposedContent: '第二版普通整理建议。',
+          actionDiscriminator: `from:m-dqr456:v${2}`,
+          priority: 0,
+        },
+        legacyHighMap,
+      ),
+    ).toBeNull()
+
+    // 2. 正式记忆来源统一带版本区分符：reconcile 第二版后来源升至第三版，常规整理生成带三版区分符修订并淘汰旧建议
+    const formalSrc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '正式来源规范', content: '初始端口 7890。', realms: ['work'] }),
+      )
+    ).entry
+    const formalTarget = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '正式目标手册', content: '使用端口 7890。', realms: ['work'] }),
+      )
+    ).entry
+    await svc.update(consoleScope, formalSrc.shortId, { content: '更新为端口 7891。' })
+    const [srcVer2] = await database.db.select().from(entries).where(eq(entries.id, formalSrc.id))
+    expect(srcVer2?.version).toBe(2)
+    const [tgtRow] = await database.db.select().from(entries).where(eq(entries.id, formalTarget.id))
+    const reconcileVer2Id = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [formalTarget.id],
+        proposedTitle: formalTarget.title,
+        proposedContent: '按第二版更新端口 7891。',
+        actionDiscriminator: `reconcile:${formalSrc.shortId}:v${2}`,
+        sourceRefs: [{ id: formalSrc.id, version: 2 }],
+      },
+      new Map([[formalTarget.id, { id: formalTarget.id, version: tgtRow!.version }]]),
+    )
+    expect(reconcileVer2Id).toBeTruthy()
+
+    await svc.update(consoleScope, formalSrc.shortId, { content: '再次更新为端口 7892。' })
+    const [srcVer3] = await database.db.select().from(entries).where(eq(entries.id, formalSrc.id))
+    expect(srcVer3?.version).toBe(3)
+    const formalCatalog = new Map<string, DreamPromptItem>([
+      [srcVer3!.shortId, toPromptItem(srcVer3!, 2_000)],
+      [tgtRow!.shortId, toPromptItem(tgtRow!, 2_000)],
+    ])
+    const evalVer3 = evaluateDreamResponse(
+      JSON.stringify({
+        suggestions: [
+          {
+            kind: 'update',
+            target_short_ids: [tgtRow!.shortId],
+            source_short_id: srcVer3!.shortId,
+            content: '按第三版更新端口 7892。',
+            reason: '跟随正式来源第三版更新',
+          },
+        ],
+      }),
+      formalCatalog,
+      { changedShortIds: new Set([srcVer3!.shortId]) },
+    )
+    expect(evalVer3.status).toBe('ok')
+    if (evalVer3.status === 'ok') {
+      expect(evalVer3.proposals[0]?.actionDiscriminator).toBe(`from:${formalSrc.shortId}:v${3}`)
+      const commitVer3 = await commitDreamBatchProposalsAndWatermarks(database.db, {
+        watermarkRows: [srcVer3!],
+        proposals: evalVer3.proposals,
+        rowById: new Map([
+          [srcVer3!.id, srcVer3!],
+          [tgtRow!.id, tgtRow!],
+        ]),
+      })
+      expect(commitVer3.insertedIds).toHaveLength(1)
+      expect(commitVer3.advancedCount).toBe(1)
+    }
+    const pendingFormal = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${formalTarget.id}::uuid = any(entry_ids)`),
+      )
+    expect(pendingFormal).toEqual([{ content: '按第三版更新端口 7892。' }])
+
+    // 3. 多摘要隐式来源 from_batch 单调版本淘汰（单摘要升版与全批次升版均淘汰旧 pending，且拒绝迟到旧批次）
+    const batchDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '多摘要省略来源目标', content: '初始内容。', realms: ['work'] }),
+      )
+    ).entry
+    const [batchEpA] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-bta234',
+        kind: 'episode',
+        title: '多摘要首条',
+        summary: '首条摘要',
+        content: '首条内容',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [batchEpB] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-btb234',
+        kind: 'episode',
+        title: '多摘要次条',
+        summary: '次条摘要',
+        content: '次条内容',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const commitBatchRound = (epA: typeof batchEpA, epB: typeof batchEpB, content: string) =>
+      commitDreamBatchProposalsAndWatermarks(database.db, {
+        watermarkRows: [epA!, epB!],
+        proposals: [
+          {
+            ...baseUpdate,
+            entryIds: [batchDoc.id],
+            proposedTitle: batchDoc.title,
+            proposedContent: content,
+          },
+        ],
+        rowById: new Map([
+          [batchDoc.id, { id: batchDoc.id, version: 1 }],
+          [epA!.id, { id: epA!.id, version: epA!.version }],
+          [epB!.id, { id: epB!.id, version: epB!.version }],
+        ]),
+      })
+    expect(
+      (await commitBatchRound(batchEpA, batchEpB, '双摘要首版修订。')).insertedIds,
+    ).toHaveLength(1)
+    // 仅 epA 升至第二版 -> 淘汰首版 from_batch 建议
+    await database.db
+      .update(entries)
+      .set({ version: 2, dreamCheckedVersion: 1 })
+      .where(eq(entries.id, batchEpA!.id))
+    const [epAVer2] = await database.db.select().from(entries).where(eq(entries.id, batchEpA!.id))
+    expect((await commitBatchRound(epAVer2, batchEpB, '单条升版修订。')).insertedIds).toHaveLength(
+      1,
+    )
+    // epB 也升至第二版 -> 淘汰上一版，仅留最新一条
+    await database.db
+      .update(entries)
+      .set({ version: 2, dreamCheckedVersion: 1 })
+      .where(eq(entries.id, batchEpB!.id))
+    const [epBVer2] = await database.db.select().from(entries).where(eq(entries.id, batchEpB!.id))
+    expect((await commitBatchRound(epAVer2, epBVer2, '双条升版修订。')).insertedIds).toHaveLength(1)
+    // 迟到的旧批次组合被分类为 newer 而拒绝
+    const lateOldBatch = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [batchDoc.id],
+        proposedTitle: batchDoc.title,
+        proposedContent: '迟到旧组合修订。',
+        actionDiscriminator: `from_batch:${batchEpA!.shortId}:v${1},${batchEpB!.shortId}:v${1}`,
+      },
+      new Map([[batchDoc.id, { id: batchDoc.id, version: 1 }]]),
+    )
+    expect(lateOldBatch).toBeNull()
+    const pendingBatchDocs = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${batchDoc.id}::uuid = any(entry_ids)`),
+      )
+    expect(pendingBatchDocs).toEqual([{ content: '双条升版修订。' }])
+
+    // 4. 跨子任务补链合并保留后续明文告警并去重，且批量快批准确拒绝
+    const warnHost = (
+      await svc.create(consoleScope, entryInput({ title: '补链告警宿主', content: '宿主正文。' }))
+    ).entry
+    const warnTgt1 = (
+      await svc.create(consoleScope, entryInput({ title: '补链告警目标甲', content: '目标甲。' }))
+    ).entry
+    const warnTgt2 = (
+      await svc.create(consoleScope, entryInput({ title: '补链告警目标乙', content: '目标乙。' }))
+    ).entry
+    const warnTracker = new DreamRunProposalTracker()
+    const warnRowMap = new Map([[warnHost.id, { id: warnHost.id, version: 1 }]])
+    const firstLinkRes = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [
+        {
+          kind: 'link_entries',
+          entryIds: [warnHost.id],
+          keepId: null,
+          proposedTitle: null,
+          proposedSummary: null,
+          proposedContent: null,
+          proposedDisclosure: null,
+          proposedChangeSummary: null,
+          archivedNotes: null,
+          proposedTopics: null,
+          proposedEnvs: null,
+          proposedRealms: null,
+          proposedProjects: null,
+          proposedRuntimes: null,
+          proposedLinks: [{ targetShortId: warnTgt1.shortId, relation: 'related', reason: '甲' }],
+          proposedBootMode: null,
+          secretWarnings: null,
+          reason: '首轮补链',
+        },
+      ],
+      rowById: warnRowMap,
+      forceRegenerate: true,
+      proposalTracker: warnTracker,
+    })
+    expect(firstLinkRes.insertedIds).toHaveLength(1)
+    const linkSugId = firstLinkRes.insertedIds[0]!
+    const secondLinkRes = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [
+        {
+          kind: 'link_entries',
+          entryIds: [warnHost.id],
+          keepId: null,
+          proposedTitle: null,
+          proposedSummary: null,
+          proposedContent: null,
+          proposedDisclosure: null,
+          proposedChangeSummary: null,
+          archivedNotes: null,
+          proposedTopics: null,
+          proposedEnvs: null,
+          proposedRealms: null,
+          proposedProjects: null,
+          proposedRuntimes: null,
+          proposedLinks: [{ targetShortId: warnTgt2.shortId, relation: 'related', reason: '乙' }],
+          proposedBootMode: null,
+          secretWarnings: [
+            { label: 'API Key', location: '## 认证' },
+            { label: 'api key', location: '## 认证' },
+          ],
+          reason: '次轮补链',
+        },
+      ],
+      rowById: warnRowMap,
+      forceRegenerate: true,
+      proposalTracker: warnTracker,
+    })
+    expect(secondLinkRes.insertedIds).toHaveLength(0)
+    const [mergedLinkRow] = await database.db
+      .select({
+        links: dreamSuggestions.proposedLinks,
+        warnings: dreamSuggestions.secretWarnings,
+      })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, linkSugId))
+    expect(mergedLinkRow?.links).toHaveLength(2)
+    expect(mergedLinkRow?.warnings).toEqual([{ label: 'API Key', location: '## 认证' }])
+    const batchWarnRes = await svc.applySuggestionsBatch({
+      items: [{ id: linkSugId }],
+    })
+    expect(batchWarnRes.failedCount).toBe(1)
+    expect(batchWarnRes.results[0]?.code).toBe('unsafe_for_batch')
+
+    // 5. normalizeEpisodeCrossProposals 强制覆盖非任务摘要区分符，防跨版本摘要任务指纹碰撞误推水位
+    const epNormDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '跨记忆摘要覆盖目标', content: '原始正文。', realms: ['work'] }),
+      )
+    ).entry
+    const [normEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-epn234',
+        kind: 'episode',
+        title: '单条跨记忆摘要',
+        summary: '单条摘要',
+        content: '首版摘要内容',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const normPropsVer1 = normalizeEpisodeCrossProposals(
+      [
+        {
+          ...baseUpdate,
+          entryIds: [epNormDoc.id],
+          proposedTitle: epNormDoc.title,
+          proposedContent: '摘要首版修订。',
+          actionDiscriminator: `from:${formalSrc.shortId}:v${3}`,
+          sourceRefs: [{ id: formalSrc.id, version: 3 }],
+        },
+      ],
+      normEp!,
+    )
+    expect(normPropsVer1[0]?.actionDiscriminator).toBe(`from:${normEp!.shortId}:v${1}`)
+    const normCommit1 = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [normEp!],
+      proposals: normPropsVer1,
+      rowById: new Map([
+        [epNormDoc.id, { id: epNormDoc.id, version: 1 }],
+        [normEp!.id, { id: normEp!.id, version: 1 }],
+      ]),
+      blockAllWatermarkEpisodesOnDrop: true,
+    })
+    expect(normCommit1.insertedIds).toHaveLength(1)
+    expect(normCommit1.advancedCount).toBe(1)
+
+    await database.db
+      .update(entries)
+      .set({ version: 2, content: '第二版摘要内容' })
+      .where(eq(entries.id, normEp!.id))
+    const [normEpVer2] = await database.db.select().from(entries).where(eq(entries.id, normEp!.id))
+    const normPropsVer2 = normalizeEpisodeCrossProposals(
+      [
+        {
+          ...baseUpdate,
+          entryIds: [epNormDoc.id],
+          proposedTitle: epNormDoc.title,
+          proposedContent: '摘要第二版修订。',
+          actionDiscriminator: `from:${formalSrc.shortId}:v${3}`,
+          sourceRefs: [{ id: formalSrc.id, version: 3 }],
+        },
+      ],
+      normEpVer2!,
+    )
+    expect(normPropsVer2[0]?.actionDiscriminator).toBe(`from:${normEp!.shortId}:v${2}`)
+    const normCommit2 = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [normEpVer2!],
+      proposals: normPropsVer2,
+      rowById: new Map([
+        [epNormDoc.id, { id: epNormDoc.id, version: 1 }],
+        [normEpVer2!.id, { id: normEpVer2!.id, version: 2 }],
+      ]),
+      blockAllWatermarkEpisodesOnDrop: true,
+    })
+    expect(normCommit2.insertedIds).toHaveLength(1)
+    expect(normCommit2.advancedCount).toBe(1)
+    const pendingNorm = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${epNormDoc.id}::uuid = any(entry_ids)`),
+      )
+    expect(pendingNorm).toEqual([{ content: '摘要第二版修订。' }])
+
+    // 6. holdEntryLock 初始化异常时干净拒绝且不产生未处理 Promise rejection
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const brokenDb = {
+        transaction: async () => {
+          throw new Error('barrier-init-boom')
+        },
+      } as unknown as Db
+      await expect(holdEntryLock(brokenDb, epNormDoc.id)).rejects.toThrow('barrier-init-boom')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
   })
 })

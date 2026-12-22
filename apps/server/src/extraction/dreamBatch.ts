@@ -25,6 +25,7 @@ import {
 } from './dreamPrompt'
 import {
   insertDreamProposalInLockedTx,
+  mergeSecretWarnings,
   mergeSuggestionReasons,
   prelockProposalSuggestionsInTx,
 } from './reorganizeSuggestions'
@@ -622,13 +623,13 @@ function coalesceSingleTargetLinkProposals(
     }
     const prev = out[prevIdx]!
     const combinedLinks = [...(prev.prop.proposedLinks ?? []), ...prop.proposedLinks]
-    const combinedWarnings = [...(prev.prop.secretWarnings ?? []), ...(prop.secretWarnings ?? [])]
+    const combinedWarnings = mergeSecretWarnings(prev.prop.secretWarnings, prop.secretWarnings)
     prev.prop = {
       ...prev.prop,
       proposedLinks: combinedLinks,
       proposedChangeSummary: prev.prop.proposedChangeSummary ?? prop.proposedChangeSummary,
       priority: Math.max(prev.prop.priority ?? 0, prop.priority ?? 0),
-      secretWarnings: combinedWarnings.length ? combinedWarnings : null,
+      secretWarnings: combinedWarnings,
       reason: mergeSuggestionReasons(prev.prop.reason, prop.reason),
     }
   }
@@ -889,11 +890,12 @@ export function filterHabitCrossProposals(
   return out
 }
 
-// 为跨记忆单条摘要对账生成的 update 提议补充显式来源引用与带版本区分符，防源摘要滚动或删除后写入过期建议
+// 为跨记忆单条摘要对账生成的 update 提议统一绑定任务摘要的显式来源引用与带版本区分符，防跨版本指纹碰撞或来源漂移
 export function normalizeEpisodeCrossProposals(
   proposals: readonly ParsedDreamProposal[],
   episode: Pick<EntryRow, 'id' | 'shortId' | 'version'>,
 ): ParsedDreamProposal[] {
+  const episodeDisc = `from:${normalizeShortId(episode.shortId)}:v${episode.version}`
   return proposals.map((prop) => {
     if (prop.kind !== 'update') return prop
     const hasEpRef = prop.sourceRefs?.some((s) => s.id === episode.id) ?? false
@@ -903,8 +905,7 @@ export function normalizeEpisodeCrossProposals(
     return {
       ...prop,
       sourceRefs,
-      actionDiscriminator:
-        prop.actionDiscriminator ?? `from:${episode.shortId}:v${episode.version}`,
+      actionDiscriminator: episodeDisc,
     }
   })
 }
