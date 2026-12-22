@@ -13,7 +13,7 @@ import { withTx, type Db } from '../db/client'
 import { escapeLike } from '../db/paging'
 import { entries } from '../db/schema'
 import { localizedMemoryError } from '../memory/errors'
-import { clipChars, inlineText, oneLine } from './text'
+import { clipChars, oneLine } from './text'
 
 export const DEFAULT_EXACT_SEARCH_LIMIT = 10
 export const EXACT_SNIPPET_MAX_CHARS = 180
@@ -282,20 +282,39 @@ export async function exactSearchEntries(
     }
 
     const candidates: RecallCandidate[] = rows.map((row) => {
-      const matchedSnippet = extractExactSnippet(
-        {
-          content: row.content,
-          summary: row.summary,
-          disclosure: row.disclosure,
-          title: row.title,
-        },
-        query,
-      )
-      const snippet =
-        matchedSnippet ??
-        (row.kind === 'episode' && row.content.trim()
-          ? clipChars(inlineText(row.content), EXACT_SNIPPET_MAX_CHARS)
-          : null)
+      let snippet: string | null
+      if (row.kind === 'episode') {
+        const contentHit = extractExactSnippet({ content: row.content }, query)
+        if (contentHit) {
+          snippet = contentHit
+        } else {
+          const contentPreview = row.content.trim()
+            ? clipChars(oneLine(row.content), EXACT_SNIPPET_MAX_CHARS)
+            : null
+          const nonTitleHit = extractExactSnippet(
+            { summary: row.summary, disclosure: row.disclosure },
+            query,
+            contentPreview ? Math.floor(EXACT_SNIPPET_MAX_CHARS / 2) : EXACT_SNIPPET_MAX_CHARS,
+          )
+          if (nonTitleHit && contentPreview && nonTitleHit !== contentPreview) {
+            const tailCap = Math.max(20, EXACT_SNIPPET_MAX_CHARS - [...nonTitleHit].length - 3)
+            snippet = `${nonTitleHit} · ${clipChars(contentPreview, tailCap)}`
+          } else {
+            snippet =
+              contentPreview ?? nonTitleHit ?? extractExactSnippet({ title: row.title }, query)
+          }
+        }
+      } else {
+        snippet = extractExactSnippet(
+          {
+            content: row.content,
+            summary: row.summary,
+            disclosure: row.disclosure,
+            title: row.title,
+          },
+          query,
+        )
+      }
       return {
         entryId: row.entryId,
         shortId: row.shortId,

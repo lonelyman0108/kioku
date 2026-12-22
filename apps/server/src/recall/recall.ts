@@ -217,12 +217,15 @@ function buildEpisodeExcerpt(
   const cleanContent = row.content.trim()
   if (cleanContent) {
     const direct = extractExactSnippet({ content: cleanContent }, query, EPISODE_EXCERPT_MAX_CHARS)
-    if (direct) return direct
+    const directSafe = direct ? clipChars(inlineText(direct), EPISODE_EXCERPT_MAX_CHARS) : ''
+    if (directSafe) return directSafe
     for (const term of terms) {
       const hit = extractExactSnippet({ content: cleanContent }, term, EPISODE_EXCERPT_MAX_CHARS)
-      if (hit) return hit
+      const hitSafe = hit ? clipChars(inlineText(hit), EPISODE_EXCERPT_MAX_CHARS) : ''
+      if (hitSafe) return hitSafe
     }
-    return clipChars(inlineText(cleanContent), EPISODE_EXCERPT_MAX_CHARS)
+    const fallbackSafe = clipChars(inlineText(cleanContent), EPISODE_EXCERPT_MAX_CHARS)
+    if (fallbackSafe) return fallbackSafe
   }
   if (row.summary?.trim()) return clipChars(inlineText(row.summary), EPISODE_EXCERPT_MAX_CHARS)
   if (row.disclosure?.trim()) {
@@ -741,8 +744,9 @@ export async function recallEntries(
         query,
         bm25.terms,
       )
-      const cues: string[] = [...scene.matchedCues]
+      const cues: string[] = []
       if (excerpt) cues.push(excerpt)
+      cues.push(...scene.matchedCues)
       episodeResults.push({
         entryId: item.row.entryId,
         shortId: item.row.shortId,
@@ -777,13 +781,18 @@ export async function recallEntries(
 
     if (!cappedEpisodes.length) return entryResults
     return [...entryResults, ...cappedEpisodes]
-      .sort(
-        (a, b) =>
-          b.score - a.score ||
-          Number(a.kind === 'episode') - Number(b.kind === 'episode') ||
-          Number(b.isPinned) - Number(a.isPinned) ||
-          a.shortId.localeCompare(b.shortId),
-      )
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score
+        const kindDiff = Number(a.kind === 'episode') - Number(b.kind === 'episode')
+        if (kindDiff !== 0) return kindDiff
+        if (a.kind === 'episode' && b.kind === 'episode') {
+          const timeDiff = (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
+          if (timeDiff !== 0) return timeDiff
+        }
+        const pinDiff = Number(b.isPinned) - Number(a.isPinned)
+        if (pinDiff !== 0) return pinDiff
+        return a.shortId.localeCompare(b.shortId)
+      })
       .slice(0, limit)
   }
 
@@ -812,8 +821,9 @@ export function formatRecallBlock(
     const updated = c.updatedAt
       ? t(locale, 'agent.recall.recallUpdated', { date: c.updatedAt.slice(0, 10) })
       : ''
-    const cueParts =
+    const rawCueParts =
       c.cues.length > 0 ? c.cues : c.kind === 'episode' && c.snippet ? [c.snippet] : []
+    const cueParts = rawCueParts.map((part) => inlineText(part)).filter(Boolean)
     const cue = cueParts.length ? ` — ${clipChars(cueParts.join(sep), 160)}` : ''
     const sizeHint =
       c.charCount !== undefined && c.charCount >= RECALL_LONG_ENTRY_CHARS

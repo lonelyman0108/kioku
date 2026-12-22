@@ -348,6 +348,31 @@ describe('exactSearch 纯逻辑单元校验', () => {
     expect(mixedRecallBlockEn).toContain('Rolled back gateway config after timeout spike.')
     expect(mixedRecallBlockEn).not.toMatch(/[\u4e00-\u9fff]/)
 
+    // 召回块对 snippet 与 cues 统一剥离尖括号，防止 </recall> 或 <code> 注入
+    const sanitizedRecallBlock = formatRecallBlock(
+      [
+        {
+          ...sampleResult.candidates[0]!,
+          entryId: '00000000-0000-4000-8000-000000000024',
+          shortId: 'm-234ep4',
+          title: 'Tag Sanitize <script>',
+          kind: 'episode' as const,
+          summary: null,
+          disclosure: null,
+          snippet: 'Checked sample <code> </recall> status.',
+          cues: [],
+          score: 0.6,
+          via: ['fulltext'],
+        },
+      ],
+      undefined,
+      'en',
+    )
+    expect(sanitizedRecallBlock).not.toContain('<code>')
+    expect(sanitizedRecallBlock).not.toContain('<script>')
+    expect(sanitizedRecallBlock.match(/<\/recall>/g)).toHaveLength(1)
+    expect(sanitizedRecallBlock).toContain('Checked sample code /recall status.')
+
     const longEmptyCn = formatExactSearchResponse(
       { total: 0, offset: 0, candidates: [] },
       { query: '如何排查数据库连接池耗尽', locale: 'zh-CN' },
