@@ -2871,23 +2871,32 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     let tick = 0
     const nextTs = () => new Date(baseTimeMs + ++tick * 1_000)
     const truncEvents: (typeof entryEvents.$inferInsert)[] = []
-    // 成员 0 早早停在第二版（位于 200 条截断窗口之外），其余 5 个成员逐步升至 40 版，随后成员 1、2 双轴升至 41 版（总计超 204 条事件）
-    for (const ep of truncEps) {
+    // 先创建成员 0 并升至第二版，再创建其余 5 个成员并逐步升至 40 版，最后成员 1、2 双轴升至 41 版：成员 0 之后有 202 条事件，彻底落出 200 条截断窗口
+    truncEvents.push(
+      {
+        entryId: truncEps[0]!.id,
+        eventType: 'create',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 1 } as never,
+        createdAt: nextTs(),
+      },
+      {
+        entryId: truncEps[0]!.id,
+        eventType: 'update',
+        actor: 'extraction',
+        snapshot: { realms: ['work'], version: 2 } as never,
+        createdAt: nextTs(),
+      },
+    )
+    for (let m = 1; m < truncEps.length; m++) {
       truncEvents.push({
-        entryId: ep.id,
+        entryId: truncEps[m]!.id,
         eventType: 'create',
         actor: 'extraction',
         snapshot: { realms: ['work'], version: 1 } as never,
         createdAt: nextTs(),
       })
     }
-    truncEvents.push({
-      entryId: truncEps[0]!.id,
-      eventType: 'update',
-      actor: 'extraction',
-      snapshot: { realms: ['work'], version: 2 } as never,
-      createdAt: nextTs(),
-    })
     for (let ver = 2; ver <= 40; ver++) {
       for (let m = 1; m < truncEps.length; m++) {
         truncEvents.push({
@@ -2916,7 +2925,8 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
         createdAt: nextTs(),
       },
     )
-    expect(truncEvents.length).toBeGreaterThan(203)
+    expect(truncEvents.length).toBe(204)
+    expect(truncEvents.slice(-200).some((ev) => ev.entryId === truncEps[0]!.id)).toBe(false)
     await database.db.insert(entryEvents).values(truncEvents)
 
     const legacyMixedDisc = habitClusterDiscriminator(
