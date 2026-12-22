@@ -1235,7 +1235,64 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
     expect(discOnlyExact.candidates[0]?.snippet).toContain('orchid_disclosure_only')
     expect(discOnlyExact.candidates[0]?.snippet).toContain('rollback of the gateway')
 
-    // 同分摘要混排保留 updatedAt DESC：olderEp 短 ID 字典序更小但时间更早，newerEp 必须胜出
+    // 清洗后为空的正文/概要回退：content/summary 仅含尖括号或控制字符时不阻断 disclosure 回退
+    const [angleFallbackEp, ctrlFallbackEp] = await database.db
+      .insert(entries)
+      .values([
+        {
+          shortId: 'm-ep234g',
+          kind: 'episode',
+          title: 'Angle fallback episode',
+          summary: '<>',
+          content: '<>',
+          disclosure: 'fallback_angle_token 尖括号回退说明',
+          realms: [longRealm],
+          envs: [longEnv],
+          projects: [longProj],
+          runtimes: [],
+          topics: [],
+          searchTags: '',
+          validTo: futureDate,
+          version: 1,
+          dreamCheckedVersion: 0,
+        },
+        {
+          shortId: 'm-ep234h',
+          kind: 'episode',
+          title: 'Control fallback episode',
+          summary: null,
+          content: '\u0007',
+          disclosure: 'fallback_ctrl_token 控制字符回退说明',
+          realms: [longRealm],
+          envs: [longEnv],
+          projects: [longProj],
+          runtimes: [],
+          topics: [],
+          searchTags: '',
+          validTo: futureDate,
+          version: 1,
+          dreamCheckedVersion: 0,
+        },
+      ])
+      .returning()
+
+    const fallbackRecall = await recallEntries(
+      database.db,
+      masterKey,
+      longScope,
+      'fallback_angle_token',
+      { focus: longFocus, limit: 5, includeEpisodes: true, useSemantic: false },
+    )
+    expect(fallbackRecall[0]?.shortId).toBe(angleFallbackEp!.shortId)
+    expect(fallbackRecall[0]?.snippet).toBe('fallback_angle_token 尖括号回退说明')
+
+    const fallbackExact = await exactSearchEntries(database.db, longScope, 'fallback_ctrl_token', {
+      includeEpisodes: true,
+    })
+    expect(fallbackExact.candidates[0]?.shortId).toBe(ctrlFallbackEp!.shortId)
+    expect(fallbackExact.candidates[0]?.snippet).toBe('fallback_ctrl_token 控制字符回退说明')
+
+    // 同分摘要混排保留 updatedAt DESC：limit=3 时摘要限额为 2，两条同分摘要同时进入最终混排，较新 m-tbb234 必须排在 m-tba234 之前
     const tieRealm = 'tie-order-realm'
     const tieFocus = { envs: [], realms: [tieRealm], projects: [], runtimes: [] }
     const tieScope = { ...longScope, allowedRealms: [tieRealm], focusRealms: [tieRealm], envs: [] }
@@ -1292,12 +1349,33 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
     ])
     const tieMixed = await recallEntries(database.db, masterKey, tieScope, 'tiebreak_signal', {
       focus: tieFocus,
-      limit: 2,
+      limit: 3,
       includeEpisodes: true,
       useSemantic: false,
     })
-    expect(tieMixed).toHaveLength(2)
+    expect(tieMixed).toHaveLength(3)
     expect(tieMixed[0]?.kind).toBe('entry')
-    expect(tieMixed[1]?.shortId).toBe('m-tbb234')
+    expect(tieMixed.slice(1).map((c) => c.shortId)).toEqual(['m-tbb234', 'm-tba234'])
+
+    // 再补一条同分正式记忆，验证 limit=3 截断最后一个席位时同样保留较新摘要 m-tbb234
+    await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '同分混排正式记忆二',
+        content: 'tiebreak_signal 正式记忆正文二。',
+        realms: [tieRealm],
+        isPinned: true,
+      }),
+    )
+    const tieCutoff = await recallEntries(database.db, masterKey, tieScope, 'tiebreak_signal', {
+      focus: tieFocus,
+      limit: 3,
+      includeEpisodes: true,
+      useSemantic: false,
+    })
+    expect(tieCutoff).toHaveLength(3)
+    expect(tieCutoff[0]?.kind).toBe('entry')
+    expect(tieCutoff[1]?.kind).toBe('entry')
+    expect(tieCutoff[2]?.shortId).toBe('m-tbb234')
   })
 })

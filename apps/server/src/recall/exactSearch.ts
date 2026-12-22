@@ -288,8 +288,9 @@ export async function exactSearchEntries(
         if (contentHit) {
           snippet = contentHit
         } else {
-          const contentPreview = row.content.trim()
-            ? clipChars(oneLine(row.content), EXACT_SNIPPET_MAX_CHARS)
+          const cleanContentPreview = oneLine(row.content)
+          const contentPreview = cleanContentPreview
+            ? clipChars(cleanContentPreview, EXACT_SNIPPET_MAX_CHARS)
             : null
           const nonTitleHit = extractExactSnippet(
             { summary: row.summary, disclosure: row.disclosure },

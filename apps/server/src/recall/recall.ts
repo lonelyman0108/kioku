@@ -227,7 +227,10 @@ function buildEpisodeExcerpt(
     const fallbackSafe = clipChars(inlineText(cleanContent), EPISODE_EXCERPT_MAX_CHARS)
     if (fallbackSafe) return fallbackSafe
   }
-  if (row.summary?.trim()) return clipChars(inlineText(row.summary), EPISODE_EXCERPT_MAX_CHARS)
+  if (row.summary?.trim()) {
+    const summarySafe = clipChars(inlineText(row.summary), EPISODE_EXCERPT_MAX_CHARS)
+    if (summarySafe) return summarySafe
+  }
   if (row.disclosure?.trim()) {
     return clipChars(inlineText(row.disclosure), EPISODE_EXCERPT_MAX_CHARS)
   }
