@@ -32,6 +32,7 @@ import {
   BM25_PARAMS,
   parseFulltextCorpusStats,
   type FulltextCorpusStats,
+  type VecOnlyBackfillTarget,
 } from './fulltextBackfill'
 import { clipChars, inlineText, titleSuffix } from './text'
 
@@ -207,6 +208,7 @@ interface EntryHitRow {
 
 interface HitAccumulator {
   row: EntryHitRow
+  version: number | null
   semantic: number
   fulltext: number
   via: Set<RecallVia>
@@ -536,7 +538,7 @@ export async function recallEntries(
     const upsert = (row: EntryHitRow): HitAccumulator => {
       let acc = hits.get(row.entryId)
       if (!acc) {
-        acc = { row, semantic: 0, fulltext: 0, via: new Set() }
+        acc = { row, version: null, semantic: 0, fulltext: 0, via: new Set() }
         hits.set(row.entryId, acc)
       }
       return acc
@@ -553,6 +555,7 @@ export async function recallEntries(
       const vecRows = await executor
         .select({
           entryId: entries.id,
+          version: entries.version,
           shortId: entries.shortId,
           title: entries.title,
           summary: entries.summary,
@@ -596,6 +599,7 @@ export async function recallEntries(
           lastChangeSummary: r.lastChangeSummary,
           charCount: Number(r.charCount ?? 0),
         })
+        acc.version = r.version
         acc.semantic = clampUnitSimilarity(r.similarity)
         acc.via.add('semantic')
       }
@@ -649,14 +653,16 @@ export async function recallEntries(
       }
 
       if (bm25.stats && bm25.stats.matchedCount > PER_PATH_LIMIT) {
-        const vecOnlyIds = [...hits.values()]
-          .filter((h) => h.via.has('semantic') && !h.via.has('fulltext'))
-          .map((h) => h.row.entryId)
-        if (vecOnlyIds.length) {
+        const vecOnlyTargets: VecOnlyBackfillTarget[] = [...hits.values()].flatMap((h) =>
+          h.via.has('semantic') && !h.via.has('fulltext') && h.version !== null
+            ? [{ entryId: h.row.entryId, version: h.version }]
+            : [],
+        )
+        if (vecOnlyTargets.length) {
           const backfilled = await backfillVecOnlyFulltext(
             executor,
             readable,
-            vecOnlyIds,
+            vecOnlyTargets,
             bm25.stats,
           )
           for (const [entryId, score] of backfilled.entries()) {

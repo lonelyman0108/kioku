@@ -1,4 +1,4 @@
-import { and, sql, type SQL } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 
 import type { Db, Tx } from '../db/client'
 import { entries } from '../db/schema'
@@ -11,6 +11,11 @@ export interface FulltextCorpusStats {
   avgdl: number
   scale: number
   matchedCount: number
+}
+
+export interface VecOnlyBackfillTarget {
+  entryId: string
+  version: number
 }
 
 export function anyTermTsQuery(terms: readonly string[]): string {
@@ -62,19 +67,24 @@ export function parseFulltextCorpusStats(raw: {
   return { terms, idfByTerm, avgdl, scale, matchedCount }
 }
 
-// 对仅由向量路径命中的候选复用同一份完整语料统计量（N/df/avgdl/scale/terms）补算精确 BM25F
+// 对仅由向量路径命中的候选复用同一份完整语料统计量（N/df/avgdl/scale/terms）按 (id, version) 补算精确 BM25F
 export async function backfillVecOnlyFulltext(
   executor: Db | Tx,
   readable: SQL,
-  entryIds: readonly string[],
+  targets: readonly VecOnlyBackfillTarget[],
   stats: FulltextCorpusStats,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  if (!entryIds.length || !stats.terms.length) return out
+  const validTargets = targets.filter((t) => Number.isInteger(t.version) && t.version > 0)
+  if (!validTargets.length || !stats.terms.length) return out
   const idArray = sql`array[${sql.join(
-    entryIds.map((id) => sql`${id}::uuid`),
+    validTargets.map((t) => sql`${t.entryId}::uuid`),
     sql`, `,
   )}]::uuid[]`
+  const versionArray = sql`array[${sql.join(
+    validTargets.map((t) => sql`${t.version}::int`),
+    sql`, `,
+  )}]::int[]`
   const k1 = sql`${BM25_PARAMS.k1}::float8`
   const b = sql`${BM25_PARAMS.b}::float8`
   const avgdl = sql`${stats.avgdl}::float8`
@@ -83,10 +93,15 @@ export async function backfillVecOnlyFulltext(
       select key as lexeme, value::float8 as w
       from jsonb_each_text(${JSON.stringify(stats.idfByTerm)}::jsonb)
     ),
+    targets as (
+      select distinct t.entry_id, t.version
+      from unnest(${idArray}, ${versionArray}) as t(entry_id, version)
+    ),
     cand as (
       select ${entries.id} as entry_id, ${entries.fts} as fts, length(${entries.fts}) as dl
       from ${entries}
-      where ${and(readable, sql`${entries.id} = any(${idArray})`)!}
+      join targets t on t.entry_id = ${entries.id} and t.version = ${entries.version}
+      where ${readable}
         and ${entries.fts} @@ ${anyTermTsQuery(stats.terms)}::tsquery
     ),
     tf as (

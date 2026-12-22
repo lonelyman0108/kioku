@@ -1087,6 +1087,108 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
         finalRank: null,
         outcome: 'excluded_limit_cutoff',
       })
+
+      // 并发一致性校验：向量查询读到旧版本后，若补算前并发提交新版本，按 (id, version) 匹配必须跳过旧候选补算
+      const concurrent = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '旧版无词面标题',
+          content: `${filler} 仅记录厨房食谱笔记，不包含查询词。`,
+          realms: [],
+          projects: [],
+        }),
+      )
+      await database.db.insert(entryEmbeddings).values({
+        entryId: concurrent.entry.id,
+        model: 'backfill-fts-model',
+        contentHash: 'hash-concurrent-old',
+        embedding: unitVec(0.3),
+      })
+
+      let injectedConcurrentUpdate = false
+      const origTransaction = database.db.transaction.bind(database.db)
+      const txSpy = vi.spyOn(database.db, 'transaction').mockImplementation((async (
+        cb: Parameters<typeof database.db.transaction>[0],
+        config?: Parameters<typeof database.db.transaction>[1],
+      ) =>
+        origTransaction(async (tx) => {
+          let txExecCount = 0
+          const origTxExecute = tx.execute.bind(tx)
+          vi.spyOn(tx, 'execute').mockImplementation((async (
+            ...args: Parameters<typeof tx.execute>
+          ) => {
+            txExecCount++
+            if (txExecCount === 3 && !injectedConcurrentUpdate) {
+              injectedConcurrentUpdate = true
+              await entrySvc.update(consoleScope, concurrent.entry.id, {
+                expectedVersion: concurrent.entry.version,
+                title: '新版备忘记录',
+                content: `${filler} 近期复盘了星云网关超时排查与连接池参数。`,
+              })
+            }
+            return origTxExecute(...args)
+          }) as unknown as typeof tx.execute)
+          return cb(tx)
+        }, config)) as unknown as typeof database.db.transaction)
+
+      let staleRaceDiag: RecallStageDiagnostics | null = null
+      let staleRaceHits: Awaited<ReturnType<typeof recallEntries>>
+      try {
+        staleRaceHits = await recallEntries(
+          database.db,
+          masterKey,
+          consoleScope,
+          '星云网关超时排查',
+          {
+            focus: { envs: [], realms: [], projects: [], runtimes: [] },
+            includeLinks: false,
+            limit: 40,
+            minScore: 0.22,
+            onDiagnose: (d) => {
+              staleRaceDiag = d
+            },
+          },
+        )
+      } finally {
+        txSpy.mockRestore()
+      }
+
+      expect(injectedConcurrentUpdate).toBe(true)
+      expect(staleRaceHits.some((h) => h.shortId === concurrent.entry.shortId)).toBe(false)
+      expect(
+        staleRaceDiag!.candidates.find((c) => c.shortId === concurrent.entry.shortId),
+      ).toMatchObject({
+        title: '旧版无词面标题',
+        backfilledFulltext: false,
+        fulltextScore: 0,
+        outcome: 'excluded_below_min_score',
+      })
+
+      // 下一轮召回读到最新 version=2 时，按 (id, version=2) 正常补算全文分并携新标题入选
+      let refreshedDiag: RecallStageDiagnostics | null = null
+      const refreshedHits = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        '星云网关超时排查',
+        {
+          focus: { envs: [], realms: [], projects: [], runtimes: [] },
+          includeLinks: false,
+          limit: 40,
+          minScore: 0.22,
+          onDiagnose: (d) => {
+            refreshedDiag = d
+          },
+        },
+      )
+      expect(refreshedHits.some((h) => h.shortId === concurrent.entry.shortId)).toBe(true)
+      expect(
+        refreshedDiag!.candidates.find((c) => c.shortId === concurrent.entry.shortId),
+      ).toMatchObject({
+        title: '新版备忘记录',
+        backfilledFulltext: true,
+        outcome: 'included_direct',
+      })
     } finally {
       fakeAi.setEmbedHandler(deterministicVector)
     }
