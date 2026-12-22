@@ -12,11 +12,15 @@ interface MockJob {
 function createMockBoss(options?: {
   failUpsertTimes?: number
   failCancelTimes?: number
+  failCancelAfterCommit?: boolean
+  failFindJobsTimes?: number
   onFindJobs?: () => Promise<void> | void
+  onUpsert?: () => Promise<void> | void
 }) {
   let seq = 0
   let upsertFailsLeft = options?.failUpsertTimes ?? 0
   let cancelFailsLeft = options?.failCancelTimes ?? 0
+  let findFailsLeft = options?.failFindJobsTimes ?? 0
   const jobs = new Map<string, MockJob>()
   const upsertCalls: number[] = []
   const cancelCalls: string[][] = []
@@ -27,6 +31,10 @@ function createMockBoss(options?: {
       opts?: { id?: string; queued?: boolean; limit?: number; after?: string },
     ) {
       await options?.onFindJobs?.()
+      if (findFailsLeft > 0) {
+        findFailsLeft -= 1
+        throw new Error('transient findJobs failure')
+      }
       if (opts?.id) {
         const hit = jobs.get(opts.id)
         return hit ? [hit] : []
@@ -46,6 +54,7 @@ function createMockBoss(options?: {
     },
     async upsert() {
       upsertCalls.push(Date.now())
+      await options?.onUpsert?.()
       if (upsertFailsLeft > 0) {
         upsertFailsLeft -= 1
         throw new Error('transient pg-boss failure')
@@ -63,14 +72,25 @@ function createMockBoss(options?: {
       cancelCalls.push(ids)
       if (cancelFailsLeft > 0) {
         cancelFailsLeft -= 1
+        if (options?.failCancelAfterCommit) {
+          for (const id of ids) {
+            const hit = jobs.get(id)
+            if (hit && (hit.state === 'created' || hit.state === 'retry')) {
+              hit.state = 'cancelled'
+            }
+          }
+        }
         throw new Error('transient cancel failure')
       }
+      const settled: string[] = []
       for (const id of ids) {
         const hit = jobs.get(id)
         if (hit && (hit.state === 'created' || hit.state === 'retry')) {
           hit.state = 'cancelled'
+          settled.push(id)
         }
       }
+      return { jobs: ids, requested: ids.length, affected: settled.length, settled }
     },
   }
 
@@ -93,17 +113,14 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
       now: () => fakeNow,
     })
 
-    // 首次入队创建 job-1
     expect(await ctrl.enqueueWithStatus({ total: 10, model: 'm1' })).toBe('enqueued')
     expect(mock.jobs.size).toBe(1)
 
-    // 超过 15 秒窗口后 job-1 仍处于 created 等待态：二次入队应核实状态并返回 already_running，绝不新建 job-2
     fakeNow += 20_000
     expect(await ctrl.enqueueWithStatus({ total: 10, model: 'm1' })).toBe('already_running')
     expect(mock.jobs.size).toBe(1)
     expect(mock.upsertCalls.length).toBe(1)
 
-    // 注入 24 条遗留等待任务（合计 25 条，超过单页 20 条上限），验证 cancel 分页全部取消
     for (let i = 1; i <= 24; i++) {
       mock.jobs.set(`job-legacy-${i}`, { id: `job-legacy-${i}`, state: 'created' })
     }
@@ -115,8 +132,8 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
     stop.abort()
   })
 
-  it('清库后首次补齐入队瞬时失败时自动退避重试，绝不因提前推进序号而永久漏补齐', async () => {
-    const mock = createMockBoss({ failUpsertTimes: 1 })
+  it('清库后首次补齐入队瞬时失败时自动退避重试，新配置独立拥有完整重试预算', async () => {
+    const mock = createMockBoss({ failUpsertTimes: 3 })
     const stop = new AbortController()
     const ctrl = createBackfillController({
       boss: mock.boss,
@@ -126,20 +143,246 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
       requeueDrifted: async () => undefined,
       trackIdSet: (set, id) => set.add(id),
       waitBriefly: async () => undefined,
-      retryDelaysMs: [15, 30],
+      retryDelaysMs: [10, 10],
     })
 
+    // seq=1 首次失败 + 耗尽全部 2 次重试（共 3 次 upsert 均失败）
+    await ctrl.applyTransition({
+      seq: 1,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(mock.upsertCalls.length).toBe(3)
+    expect(mock.jobs.size).toBe(0)
+
+    // seq=2 新配置到来，独立重置预算并成功入队
     await ctrl.applyTransition({
       seq: 2,
       cancelRunning: true,
       triggerBackfill: true,
       embeddingActive: true,
     })
-    expect(mock.jobs.size).toBe(0)
-
-    await new Promise((resolve) => setTimeout(resolve, 60))
     expect(mock.jobs.size).toBe(1)
-    expect(mock.upsertCalls.length).toBe(2)
+    stop.abort()
+  })
+
+  it('旧任务超时退出后的收尾补跑若入队瞬时失败，须进入退避重试绝不永久漏补齐', async () => {
+    const mock = createMockBoss({ failUpsertTimes: 0 })
+    const stop = new AbortController()
+    const oldRunGate: {
+      started: (() => void) | null
+      release: (() => void) | null
+    } = { started: null, release: null }
+    const oldRunStarted = new Promise<void>((resolve) => {
+      oldRunGate.started = resolve
+    })
+    let failNextUpsert = false
+    const rawBoss = mock.boss as unknown as {
+      upsert: () => Promise<{ jobs: string[]; updated: number; inserted: number }>
+    }
+    const origUpsert = rawBoss.upsert.bind(rawBoss)
+    rawBoss.upsert = async () => {
+      if (failNextUpsert) {
+        failNextUpsert = false
+        throw new Error('transient follow-up upsert failure')
+      }
+      return origUpsert()
+    }
+
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      // 模拟旧任务退出慢于 waitBriefly 等待上限
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [15, 30],
+      runBackfill: async () => {
+        oldRunGate.started?.()
+        await new Promise<void>((resolve) => {
+          oldRunGate.release = resolve
+        })
+        return 0
+      },
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'old' })).toBe('enqueued')
+    mock.jobs.get('job-1')!.state = 'active'
+    const oldHandle = ctrl.handleJob({ id: 'job-1' })
+    await oldRunStarted
+
+    // 新配置提交：旧任务仍在运行，登记 rescanRequested；放行旧任务时模拟收尾入队失败 1 次
+    await ctrl.applyTransition({
+      seq: 2,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    failNextUpsert = true
+    oldRunGate.release?.()
+    await oldHandle
+    mock.jobs.get('job-1')!.state = 'completed'
+
+    // 收尾补跑失败后由退避重试自动补回新任务 job-2
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(mock.jobs.get('job-2')?.state).toBe('created')
+    stop.abort()
+  })
+
+  it('延迟重试持续投递失败时，补偿重扫严格受重试上限约束，不会无限循环', async () => {
+    const mock = createMockBoss()
+    const stop = new AbortController()
+    let runCount = 0
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => {
+        throw new Error('persistent embed-entry upsert failure')
+      },
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [10, 10],
+      runBackfill: async (_db, _mk, _sig, _onProg, _jobId, cbs) => {
+        runCount += 1
+        await cbs?.onStaleSkipped?.(['e-1'])
+        return 0
+      },
+    })
+
+    // 首次执行 + 最多 2 次补偿重扫 = 最多 3 次运行，之后必须停止
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
+    mock.jobs.get('job-1')!.state = 'active'
+    await ctrl.handleJob({ id: 'job-1' })
+    mock.jobs.get('job-1')!.state = 'completed'
+
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      const created = [...mock.jobs.values()].find((j) => j.state === 'created')
+      if (created) {
+        created.state = 'active'
+        await ctrl.handleJob({ id: created.id })
+        created.state = 'completed'
+      }
+    }
+
+    expect(runCount).toBe(3)
+    expect(ctrl.getState().lastDeferredCount).toBeUndefined()
+    stop.abort()
+  })
+
+  it('已排入锁等待队列的旧重试回调在 cancel 之后失效，不会重新启动任务', async () => {
+    const gate: {
+      pauseSecondUpsert: boolean
+      notifyEntered: (() => void) | null
+      release: (() => void) | null
+    } = { pauseSecondUpsert: false, notifyEntered: null, release: null }
+    const secondUpsertEntered = new Promise<void>((resolve) => {
+      gate.notifyEntered = resolve
+    })
+    const secondUpsertGate = new Promise<void>((resolve) => {
+      gate.release = resolve
+    })
+
+    const mock = createMockBoss({
+      failUpsertTimes: 1,
+      onUpsert: async () => {
+        if (gate.pauseSecondUpsert) {
+          gate.pauseSecondUpsert = false
+          gate.notifyEntered?.()
+          await secondUpsertGate
+        }
+      },
+    })
+    const stop = new AbortController()
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [20],
+    })
+
+    // 1. 首次入队失败，挂载 20ms 重试定时器
+    await ctrl.applyTransition({
+      seq: 1,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+
+    // 2. 手动入队持锁，随后用户 cancel 排队，等待 20ms 定时器到期排入锁队列
+    gate.pauseSecondUpsert = true
+    const manualPromise = ctrl.enqueueWithStatus({ total: 1, model: 'm1' })
+    await secondUpsertEntered
+    const cancelPromise = ctrl.cancel()
+    await new Promise((resolve) => setTimeout(resolve, 35))
+
+    // 3. 放行手动入队：手动入队成功 -> cancel 取消 -> 旧重试回调因代际令牌失效直接跳过
+    gate.release?.()
+    expect(await manualPromise).toBe('enqueued')
+    expect(await cancelPromise).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect([...mock.jobs.values()].filter((j) => j.state === 'created')).toHaveLength(0)
+    expect(mock.jobs.get('job-1')?.state).toBe('cancelled')
+    stop.abort()
+  })
+
+  it('取消在库内已生效但响应异常时，后续切换不误信快速分支并重建新补齐任务', async () => {
+    const mock = createMockBoss({ failCancelTimes: 1, failCancelAfterCommit: true })
+    const stop = new AbortController()
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'old' })).toBe('enqueued')
+    expect(mock.jobs.get('job-1')?.state).toBe('created')
+
+    // seq=2 切换新模型：cancel 在 DB 内实际取消了 job-1 但抛异常；随后入队必须核实状态并新建 job-2
+    await ctrl.applyTransition({
+      seq: 2,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    expect(mock.jobs.get('job-1')?.state).toBe('cancelled')
+    expect(mock.jobs.get('job-2')?.state).toBe('created')
+    stop.abort()
+  })
+
+  it('看门狗查询瞬时异常时不清空 pending 误显空闲，并在恢复后持续续期', async () => {
+    const mock = createMockBoss({ failFindJobsTimes: 1 })
+    const stop = new AbortController()
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      pendingWatchdogMs: 15,
+      pendingWatchdogRetryMs: 15,
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
+    await new Promise((resolve) => setTimeout(resolve, 55))
+    expect(ctrl.getState().running).toBe(true)
     stop.abort()
   })
 
@@ -156,11 +399,9 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
       waitBriefly: async () => undefined,
     })
 
-    // 1. 原任务 job-1 处于 created
     expect(await ctrl.enqueueWithStatus({ total: 1, model: 'old' })).toBe('enqueued')
     expect(mock.jobs.get('job-1')?.state).toBe('created')
 
-    // 2. seq=2 切换新模型时 cancel 失败，随后复用 job-1
     await ctrl.applyTransition({
       seq: 2,
       cancelRunning: true,
@@ -169,7 +410,6 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
     })
     expect(mock.jobs.get('job-1')?.state).toBe('created')
 
-    // 3. 滞后停用 seq=1 不得取消被 seq=2 复用的 job-1
     await ctrl.applyTransition({
       seq: 1,
       cancelRunning: true,
@@ -215,12 +455,10 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
 
     expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
 
-    // 发起 cancel 并在 findJobs 处暂停，期间模拟 worker 试图领取 job-1
     const cancelPromise = ctrl.cancel()
     await findEntered
     const handlePromise = ctrl.handleJob({ id: 'job-1' })
 
-    // 放行 cancel：先完成取消并登记 cancelledIds，随后 handleJob 进入锁看到已取消直接跳过
     gate.release?.()
     expect(await cancelPromise).toBe(true)
     await handlePromise

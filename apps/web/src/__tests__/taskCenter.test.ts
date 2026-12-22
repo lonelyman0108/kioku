@@ -1089,5 +1089,21 @@ describe('taskCenter', () => {
     const mixed = merged.find((item) => item.id === 'bf-mixed')
     expect(deferredOnly?.summary).toBe('2 条已排入延迟重试')
     expect(mixed?.summary).toBe('更新 3 条索引 · embed-a · 1 条已排入延迟重试')
+
+    // 兼容回退路径（recentRuns 为空）亦须保留 lastDeferredCount，不误报索引最新
+    const fallbackMerged = mergeTaskHistory(null, {
+      running: false,
+      processed: 0,
+      total: 0,
+      model: 'embed-a',
+      lastFinishedAt: '2026-12-22T03:05:00.000Z',
+      lastOutcome: 'ok',
+      lastUpdatedCount: 0,
+      lastDeferredCount: 2,
+      lastError: null,
+      recentRuns: [],
+    })
+    expect(fallbackMerged).toHaveLength(1)
+    expect(fallbackMerged[0]?.summary).toBe('2 条已排入延迟重试')
   })
 })

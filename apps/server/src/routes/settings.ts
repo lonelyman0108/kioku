@@ -270,60 +270,63 @@ export function settingsRoutes(deps: Deps) {
       let chatNewlyEnabled = false
       let hadPreviousChatConfig = false
 
-      if (hasCatalogPatch) {
-        const synced = await saveModelCatalogWithEmbeddingSync({
-          db: deps.db,
-          masterKey: deps.masterKey,
-          patch: {
-            ...(body.providers !== undefined ? { providers: body.providers } : {}),
-            ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
-          },
-          locale: localeOf(c),
-          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
-        })
-        const { saved, transition } = synced
-        pendingTransition = transition
-        const changes = summarizeCatalogChanges(saved.previous, saved.next)
-        if (changes) {
-          await audit.recordFailOpen({
-            ...consoleAuditActor(c, trustedProxies),
-            category: 'config',
-            action: 'settings.models_update',
-            outcome: 'ok',
-            targetType: 'settings',
-            targetId: 'models',
-            meta: changes,
+      try {
+        if (hasCatalogPatch) {
+          const synced = await saveModelCatalogWithEmbeddingSync({
+            db: deps.db,
+            masterKey: deps.masterKey,
+            patch: {
+              ...(body.providers !== undefined ? { providers: body.providers } : {}),
+              ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
+            },
+            locale: localeOf(c),
+            ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
           })
-        }
-        hadPreviousChatConfig = saved.hadPreviousChatConfig
-        chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
-        if (
-          didChatSlotConfigChange(saved.previous, saved.next, 'organize') ||
-          didChatSlotConfigChange(saved.previous, saved.next, 'fast')
-        ) {
-          await clearDreamScheduleFailurePauses(deps.db)
-        }
-      }
-
-      if (body.dream !== undefined) {
-        await updateDreamConfig(deps.db, body.dream, { markConfiguredByUser: true })
-      } else if (
-        chatNewlyEnabled &&
-        (await shouldAutoEnableDream(deps.db, hadPreviousChatConfig))
-      ) {
-        // 首次启用对话模型且用户未手工配置过定时整理时，联动默认开启增量整理（24h）
-        await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
-      }
-
-      if (pendingTransition) {
-        if (deps.jobs?.applyEmbeddingTransition) {
-          await deps.jobs.applyEmbeddingTransition(pendingTransition)
-        } else {
-          if (pendingTransition.cancelRunning) {
-            await deps.jobs?.cancelEmbeddingBackfill?.()
+          const { saved, transition } = synced
+          pendingTransition = transition
+          const changes = summarizeCatalogChanges(saved.previous, saved.next)
+          if (changes) {
+            await audit.recordFailOpen({
+              ...consoleAuditActor(c, trustedProxies),
+              category: 'config',
+              action: 'settings.models_update',
+              outcome: 'ok',
+              targetType: 'settings',
+              targetId: 'models',
+              meta: changes,
+            })
           }
-          if (pendingTransition.triggerBackfill) {
-            void deps.jobs?.enqueueBackfill({ rescanOnConflict: true })
+          hadPreviousChatConfig = saved.hadPreviousChatConfig
+          chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
+          if (
+            didChatSlotConfigChange(saved.previous, saved.next, 'organize') ||
+            didChatSlotConfigChange(saved.previous, saved.next, 'fast')
+          ) {
+            await clearDreamScheduleFailurePauses(deps.db)
+          }
+        }
+
+        if (body.dream !== undefined) {
+          await updateDreamConfig(deps.db, body.dream, { markConfiguredByUser: true })
+        } else if (
+          chatNewlyEnabled &&
+          (await shouldAutoEnableDream(deps.db, hadPreviousChatConfig))
+        ) {
+          // 首次启用对话模型且用户未手工配置过定时整理时，联动默认开启增量整理（24h）
+          await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
+        }
+      } finally {
+        // 模型目录与清库事务一旦提交，即使后续定时整理等附属写入失败，仍必须交付过渡通知防永久漏补齐
+        if (pendingTransition) {
+          if (deps.jobs?.applyEmbeddingTransition) {
+            await deps.jobs.applyEmbeddingTransition(pendingTransition)
+          } else {
+            if (pendingTransition.cancelRunning) {
+              await deps.jobs?.cancelEmbeddingBackfill?.()
+            }
+            if (pendingTransition.triggerBackfill) {
+              void deps.jobs?.enqueueBackfill({ rescanOnConflict: true })
+            }
           }
         }
       }

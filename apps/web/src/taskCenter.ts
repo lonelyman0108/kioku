@@ -465,6 +465,9 @@ export function mergeTaskHistory(
       processed: embeddingBackfill.lastUpdatedCount,
       total: embeddingBackfill.lastUpdatedCount,
       updated: embeddingBackfill.lastUpdatedCount,
+      ...(embeddingBackfill.lastDeferredCount
+        ? { deferred: embeddingBackfill.lastDeferredCount }
+        : {}),
       model: embeddingBackfill.model,
       error: embeddingBackfill.lastError,
       startedAt: embeddingBackfill.lastFinishedAt,
