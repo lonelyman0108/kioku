@@ -710,6 +710,9 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
     expect(allocateAdaptiveSlotExtras([1_400, 300, 1_400, 300], 1_600)).toEqual([
       500, 300, 500, 300,
     ])
+    // 整数余量按较新槽位稳定补齐，不浪费可用预算
+    expect(allocateAdaptiveSlotExtras([100, 100], 1)).toEqual([0, 1])
+    expect(allocateAdaptiveSlotExtras([1, 100, 100], 4)).toEqual([1, 1, 2])
 
     // 2. 单轮超长用户输入 + 长回复：用户放宽至 2,400（65% 头部约 1,559 字保护开头约束）且回复放宽至 600
     const userHead = '开头约束：每周五前先发摘要结论。'
@@ -811,6 +814,58 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
       'zh-CN',
     )[1]!.content
     expect(multiSessionPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 6. 非 BMP 尾部代理对防额外丢轮：10 轮 1,000 普通字符 + 350 🚀 用户输入与 300 字回复
+    //    首次抽取与滚动抽取均保持原有轮次（9 轮 / 8 轮），不因头尾截断拉长 UTF-16 成本而挤掉轮次
+    const nonBmpTailTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-nonbmp',
+      userText: `第${String(i + 1).padStart(2, '0')}轮${'甲'.repeat(996)}${'🚀'.repeat(350)}`,
+      replyText: '乙'.repeat(300),
+    }))
+    const nonBmpStandalone = buildEpisodeMessages(nonBmpTailTurns, {}, 'zh-CN')[1]!.content
+    expect(nonBmpStandalone.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const nonBmpStandaloneCount = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      nonBmpStandalone.includes(`第${String(idx).padStart(2, '0')}轮`),
+    ).length
+    expect(nonBmpStandaloneCount).toBe(9)
+
+    const nonBmpRolling = buildRollingEpisodeMessages(
+      rollingAnchor,
+      nonBmpTailTurns,
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(nonBmpRolling.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const nonBmpRollingCount = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      nonBmpRolling.includes(`第${String(idx).padStart(2, '0')}轮`),
+    ).length
+    expect(nonBmpRollingCount).toBe(9)
+
+    // 7. 第一阶段核算多会话标记成本：9 轮交替会话含尾部代理对（含/不含召回块）均严守 12,000 上限
+    const altSessionTurns = Array.from({ length: 9 }, (_, i) => ({
+      sessionId: i % 2 === 0 ? 'sess-one' : 'sess-two',
+      userText: `${'甲'.repeat(1_000)}${'🚀'.repeat(20)}`,
+      replyText: '乙'.repeat(300),
+    }))
+    const altWithoutRecalled = buildEpisodeMessages(altSessionTurns, {}, 'zh-CN')[1]!.content
+    expect(altWithoutRecalled.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const altWithRecalled = buildEpisodeMessages(
+      altSessionTurns,
+      { recalledEntries: [{ shortId: 'm-234abc', title: '会话边界约束' }] },
+      'zh-CN',
+    )[1]!.content
+    expect(altWithRecalled.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 8. 精确边界零丢轮：n-1 个分隔符核算下，刚好拼满 12,000 字的 10 轮输入必须全部保留
+    const exactFitTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-exact',
+      userText: '甲'.repeat(i === 0 ? 892 : 890),
+      replyText: '乙'.repeat(300),
+    }))
+    const exactFitBody = buildEpisodeMessages(exactFitTurns, { deviceName: 'kioku' }, 'zh-CN')[1]!
+      .content
+    expect(exactFitBody.length).toBe(MAX_TRANSCRIPT_CHARS)
+    expect(exactFitBody.split('\n').filter((line) => line.startsWith('用户：'))).toHaveLength(10)
   })
 
   it('三语抽取与滚动提示词覆盖编码与个人助理双场景，显式排除临时杂事、推测画像与无关第三方信息', () => {
@@ -830,6 +885,7 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         excludeChatter: 'transient schedule chatter',
         excludeProfile: 'speculative profiling',
         excludeThirdParty: 'unrelated third-party personal details',
+        excludeAllFields: 'in title, summary, facts, or directives',
       },
       'zh-CN': {
         role: '编码与个人助理会话',
@@ -837,6 +893,7 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         excludeChatter: '临时日程流水',
         excludeProfile: '推测性画像',
         excludeThirdParty: '第三方个人信息',
+        excludeAllFields: '写入 title、summary、facts 或 directives',
       },
       'zh-TW': {
         role: '程式開發與個人助理工作階段',
@@ -844,6 +901,7 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         excludeChatter: '臨時行程流水帳',
         excludeProfile: '推測性畫像',
         excludeThirdParty: '第三方個人資訊',
+        excludeAllFields: '寫入 title、summary、facts 或 directives',
       },
     } as const
 
@@ -858,6 +916,7 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         expect(sys).toContain(expected.excludeChatter)
         expect(sys).toContain(expected.excludeProfile)
         expect(sys).toContain(expected.excludeThirdParty)
+        expect(sys).toContain(expected.excludeAllFields)
         expect(sys).toContain('500')
       }
       if (locale === 'en') {

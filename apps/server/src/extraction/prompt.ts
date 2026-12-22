@@ -95,7 +95,7 @@ function buildRecalledBlock(
   return `${lines.join('\n')}\n\n`
 }
 
-// 水位均衡分配剩余字符预算：优先满足需求较小的槽位（长回复或中长用户输入），余量均分给更大需求的槽位
+// 水位均衡分配剩余字符预算：优先满足需求较小的槽位（长回复或中长用户输入），余量均分并将整数余数按较新槽位稳定补齐
 export function allocateAdaptiveSlotExtras(
   needs: readonly number[],
   extraBudget: number,
@@ -117,13 +117,40 @@ export function allocateAdaptiveSlotExtras(
       grants[slot.idx] = slot.need
       remainingBudget -= slot.need
     } else {
-      for (let j = i; j < active.length; j++) {
-        grants[active[j]!.idx] = fairShare
+      const remainder = remainingBudget - fairShare * remainingSlots
+      const tailOrder = active.slice(i).sort((a, b) => b.idx - a.idx)
+      for (let j = 0; j < tailOrder.length; j++) {
+        grants[tailOrder[j]!.idx] = fairShare + (j < remainder ? 1 : 0)
       }
       break
     }
   }
   return grants
+}
+
+// 在不超过码点上限与 UTF-16 长度上限的前提下保留最大头尾片段，防止尾部非 BMP 代理对拉长保底窗口而额外挤掉轮次
+function clipHeadTailWithinUtf16(
+  text: string,
+  maxCodePoints: number,
+  headRatio: number,
+  maxUtf16: number,
+): string {
+  const initial = clipHeadTail(text, maxCodePoints, headRatio)
+  if (initial.length <= maxUtf16) return initial
+  let lo = 0
+  let hi = Math.min(maxCodePoints, [...text].length) - 1
+  let best = ''
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const candidate = mid > 0 ? clipHeadTail(text, mid, headRatio) : ''
+    if (candidate.length <= maxUtf16) {
+      best = candidate
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return best
 }
 
 function buildSessionMarkedBlocks(
@@ -198,54 +225,77 @@ function packRecentTurns(
     rawUser: string
     userCodePoints: number
     minUser: string
+    minUserCodePoints: number
     rawReply: string
     replyCodePoints: number
     minReply: string
     minBlock: string
-    minBlockCost: number
   }
 
-  // 第一阶段严格按 1,000 字用户输入与 300 字回复保底锁定最新轮次窗口，确保绝不因扩展上限而额外挤掉轮次
+  // 第一阶段严格按 1,000 字用户输入（UTF-16 成本不高于纯前缀截断）与 300 字回复保底锁定最新轮次窗口，
+  // 精确核算 n-1 个分隔符与多会话边界标记成本，确保零额外丢轮且不超预算
   const window: WindowTurn[] = []
-  let minChars = 0
+  let minBlocksLength = 0
+  let markerChars = 0
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i]!
+    const sessionId = turn.sessionId?.trim() ?? ''
     const rawUser = inlineText(turn.userText)
     const userCodePoints = [...rawUser].length
-    const minUser = clipHeadTail(rawUser, MIN_USER_CHARS, USER_HEAD_RATIO)
+    const legacyFloorUtf16 = clipChars(rawUser, MIN_USER_CHARS).length
+    const minUser = clipHeadTailWithinUtf16(
+      rawUser,
+      MIN_USER_CHARS,
+      USER_HEAD_RATIO,
+      legacyFloorUtf16,
+    )
+    const minUserCodePoints = [...minUser].length
     const rawReply = inlineText(turn.replyText)
     const replyCodePoints = [...rawReply].length
     const minReply = clipHeadTail(rawReply, MIN_REPLY_CHARS)
     const minBlock = t(locale, 'agent.prompt.episodeTurn', { user: minUser, reply: minReply })
-    const minBlockCost = minBlock.length + 2
-    if (minChars + minBlockCost > budgetChars && window.length > 0) break
+
+    const nextWindowLength = window.length + 1
+    const nextBlocksLength = minBlocksLength + minBlock.length
+    const nextJoinSeparators = Math.max(0, nextWindowLength - 1) * 2
+    const nextMarkerChars = includeSessionMarkers
+      ? computeSessionMarkerOverhead([{ sessionId }, ...window], locale)
+      : 0
+    if (
+      nextBlocksLength + nextJoinSeparators + nextMarkerChars > budgetChars &&
+      window.length > 0
+    ) {
+      break
+    }
+
     window.unshift({
-      sessionId: turn.sessionId?.trim() ?? '',
+      sessionId,
       rawUser,
       userCodePoints,
       minUser,
+      minUserCodePoints,
       rawReply,
       replyCodePoints,
       minReply,
       minBlock,
-      minBlockCost,
     })
-    minChars += minBlockCost
+    minBlocksLength = nextBlocksLength
+    markerChars = nextMarkerChars
   }
 
   if (window.length === 0) return []
 
   // 第二阶段将窗口内剩余预算在长用户输入（上限 2,400，保留 65% 头部）与长回复（上限 600，保留 20% 头部）间自适应水位分配
-  const markerChars = includeSessionMarkers ? computeSessionMarkerOverhead(window, locale) : 0
   const needs: number[] = []
   let totalNeed = 0
-  let minBlocksLength = 0
   for (const item of window) {
-    const userNeed = Math.max(0, Math.min(MAX_USER_CHARS, item.userCodePoints) - MIN_USER_CHARS)
+    const userNeed = Math.max(
+      0,
+      Math.min(MAX_USER_CHARS, item.userCodePoints) - item.minUserCodePoints,
+    )
     const replyNeed = Math.max(0, Math.min(MAX_REPLY_CHARS, item.replyCodePoints) - MIN_REPLY_CHARS)
     needs.push(userNeed, replyNeed)
     totalNeed += userNeed + replyNeed
-    minBlocksLength += item.minBlock.length
   }
 
   const joinSeparators = Math.max(0, window.length - 1) * 2
@@ -273,7 +323,7 @@ function packRecentTurns(
           : t(locale, 'agent.prompt.episodeTurn', {
               user:
                 userGrant > 0
-                  ? clipHeadTail(item.rawUser, MIN_USER_CHARS + userGrant, USER_HEAD_RATIO)
+                  ? clipHeadTail(item.rawUser, item.minUserCodePoints + userGrant, USER_HEAD_RATIO)
                   : item.minUser,
               reply:
                 replyGrant > 0
