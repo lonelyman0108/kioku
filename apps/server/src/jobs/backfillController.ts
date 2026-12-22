@@ -496,24 +496,25 @@ export function createBackfillController(deps: {
       const observedUserCancelGen = userCancelGen
       if (notice.seq > latestConfigSeq) {
         const carriedReason = pendingRetryReason
-        const carriedRequeueAttempts = requeueRetry.attempts
         latestConfigSeq = notice.seq
         latestEmbeddingActive = notice.embeddingActive
         const embeddingUnchangedAndActive =
           notice.embeddingActive && !notice.cancelRunning && !notice.triggerBackfill
-        invalidateRetriesUnlocked({
-          resetEnqueueBudget: true,
-          resetRequeueBudget: !embeddingUnchangedAndActive,
-        })
-        // 仅修改无关配置（如对话模型）且嵌入仍启用时，将尚未触发的重试意图迁移到新序号，防止丢补齐
-        if (embeddingUnchangedAndActive && carriedReason !== null) {
-          if (carriedReason === 'requeue') {
-            requeueRetry = {
-              seq: latestConfigSeq,
-              attempts: Math.max(0, carriedRequeueAttempts - 1),
-            }
+        if (embeddingUnchangedAndActive) {
+          // 嵌入配置未变时同步迁移两类预算序号并保留已消耗次数，防止无关保存重置补偿上限或赠送预算
+          enqueueRetry.seq = latestConfigSeq
+          requeueRetry.seq = latestConfigSeq
+          if (carriedReason !== null) {
+            invalidateRetriesUnlocked({
+              resetEnqueueBudget: false,
+              resetRequeueBudget: false,
+            })
+            const carriedBudget = carriedReason === 'enqueue' ? enqueueRetry : requeueRetry
+            carriedBudget.attempts = Math.max(0, carriedBudget.attempts - 1)
+            scheduleRetryUnlocked(carriedReason, latestConfigSeq)
           }
-          scheduleRetryUnlocked(carriedReason, latestConfigSeq)
+        } else {
+          invalidateRetriesUnlocked({ resetEnqueueBudget: true, resetRequeueBudget: true })
         }
       }
       if (!notice.cancelRunning) {

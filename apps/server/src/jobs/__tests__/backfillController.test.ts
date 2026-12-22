@@ -566,6 +566,63 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
     stop.abort()
   })
 
+  it('补偿任务已入队或执行期间保存无关配置，不得重置补偿重试计数突破上限', async () => {
+    const mock = createMockBoss()
+    const stop = new AbortController()
+    let runCount = 0
+    let seq = 1
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => {
+        throw new Error('persistent embed-entry upsert failure')
+      },
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [10, 10],
+      runBackfill: async (_db, _mk, _sig, _onProg, _jobId, cbs) => {
+        runCount += 1
+        // 每次执行期间都模拟一次无关对话模型配置保存，推进 latestConfigSeq
+        await ctrl.applyTransition({
+          seq: ++seq,
+          cancelRunning: false,
+          triggerBackfill: false,
+          embeddingActive: true,
+        })
+        await cbs?.onStaleSkipped?.(['e-1'])
+        return 0
+      },
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
+    mock.jobs.get('job-1')!.state = 'active'
+    await ctrl.handleJob({ id: 'job-1' })
+    mock.jobs.get('job-1')!.state = 'completed'
+
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      const created = [...mock.jobs.values()].find((j) => j.state === 'created')
+      if (created) {
+        // 已入队但尚未执行前再模拟一次无关保存
+        await ctrl.applyTransition({
+          seq: ++seq,
+          cancelRunning: false,
+          triggerBackfill: false,
+          embeddingActive: true,
+        })
+        created.state = 'active'
+        await ctrl.handleJob({ id: created.id })
+        created.state = 'completed'
+      }
+    }
+
+    // 首次执行 + 最多 2 次补偿 = 严格 3 次，无关配置保存不得突破上限
+    expect(runCount).toBe(3)
+    stop.abort()
+  })
+
   it('配置过渡等待旧任务退出期间用户显式取消，过渡恢复后不得再次创建新任务', async () => {
     const mock = createMockBoss()
     const stop = new AbortController()
