@@ -21,6 +21,7 @@ import { clipChars } from '../recall/recall'
 import type { ParsedDreamProposal } from './dreamPrompt'
 import {
   classifySameSourceUpdate,
+  legacyEquivalentFingerprints,
   MAX_MERGED_REASON_CHARS,
   mergeProposedLinks,
   mergeSecretWarnings,
@@ -38,6 +39,7 @@ const REORGANIZE_TARGET_CHUNK_MAX = 200
 export interface InsertDreamProposalOptions {
   forceRegenerate?: boolean | undefined
   onCommittedLinks?: ((entryId: string, targetShortIds: string[]) => void) | undefined
+  onRemovedIds?: ((ids: readonly string[]) => void) | undefined
 }
 
 export interface LockedEntryForProposal {
@@ -68,6 +70,12 @@ export async function prelockProposalSuggestionsInTx(
     }
     fingerprints.push(
       suggestionFingerprint(prop.kind, prop.entryIds, concreteVersions, prop.actionDiscriminator),
+      ...legacyEquivalentFingerprints(
+        prop.kind,
+        prop.entryIds,
+        concreteVersions,
+        prop.actionDiscriminator,
+      ),
     )
     if (
       prop.entryIds.length === 1 &&
@@ -245,7 +253,21 @@ export async function insertDreamProposalInLockedTx(
         lockedTarget.shortId,
         MERGED_PROPOSED_LINKS_MAX,
       )
-      if (!addedAny || !merged.length) return null
+      if (!merged.length) return null
+
+      const existingWarnings = mergeSecretWarnings(null, existingPending.secretWarnings)
+      const mergedSecretWarnings = mergeSecretWarnings(existingWarnings, prop.secretWarnings)
+      const warningsChanged =
+        JSON.stringify(existingWarnings ?? null) !== JSON.stringify(mergedSecretWarnings ?? null)
+      if (!addedAny) {
+        if (warningsChanged) {
+          await tx
+            .update(dreamSuggestions)
+            .set({ secretWarnings: mergedSecretWarnings })
+            .where(eq(dreamSuggestions.id, existingPending.id))
+        }
+        return null
+      }
 
       const mergedReason = mergeSuggestionReasons(existingPending.reason, prop.reason)
       const mergedDisc = `links:${merged
@@ -275,10 +297,6 @@ export async function insertDreamProposalInLockedTx(
         }
       }
 
-      const mergedSecretWarnings = mergeSecretWarnings(
-        existingPending.secretWarnings,
-        prop.secretWarnings,
-      )
       await tx
         .update(dreamSuggestions)
         .set({
@@ -349,6 +367,19 @@ export async function insertDreamProposalInLockedTx(
     concreteVersions,
     prop.actionDiscriminator,
   )
+  const legacyFingerprints = legacyEquivalentFingerprints(
+    prop.kind,
+    prop.entryIds,
+    concreteVersions,
+    prop.actionDiscriminator,
+  )
+  const allMatchFingerprints = legacyFingerprints.length
+    ? [fingerprint, ...legacyFingerprints]
+    : [fingerprint]
+  const fpMatchCond =
+    allMatchFingerprints.length === 1
+      ? eq(dreamSuggestions.fingerprint, fingerprint)
+      : sql`${dreamSuggestions.fingerprint} = any(${sql.param(allMatchFingerprints)}::text[])`
   const isSingleTargetSuperseding =
     prop.entryIds.length === 1 &&
     (prop.kind === 'adjust_boot_mode' ||
@@ -364,7 +395,7 @@ export async function insertDreamProposalInLockedTx(
       )
     : undefined
 
-  // 单次按 dream_suggestions.id ASC 锁齐指纹冲突与待淘汰单目标建议，避免同表多行乱序加锁
+  // 单次按 dream_suggestions.id ASC 锁齐指纹冲突（含等价历史指纹）与待淘汰单目标建议，避免同表多行乱序加锁
   const lockedSugs = await tx
     .select({
       id: dreamSuggestions.id,
@@ -375,29 +406,27 @@ export async function insertDreamProposalInLockedTx(
       fingerprint: dreamSuggestions.fingerprint,
     })
     .from(dreamSuggestions)
-    .where(
-      obsoleteSingleCond
-        ? or(eq(dreamSuggestions.fingerprint, fingerprint), obsoleteSingleCond)
-        : eq(dreamSuggestions.fingerprint, fingerprint),
-    )
+    .where(obsoleteSingleCond ? or(fpMatchCond, obsoleteSingleCond) : fpMatchCond)
     .orderBy(asc(dreamSuggestions.id))
     .for('update')
 
   const incomingPriority = prop.priority ?? 0
-  const existingSameFp = lockedSugs.find((r) => r.fingerprint === fingerprint)
-  let deleteSameFpId: string | null = null
-  if (existingSameFp) {
-    if (existingSameFp.status === 'applied') return null
-    if (existingSameFp.status === 'pending') {
-      if (existingSameFp.priority > incomingPriority) return null
-      if (existingSameFp.priority < incomingPriority || forceRegenerate) {
-        deleteSameFpId = existingSameFp.id
+  const matchFpSet = new Set(allMatchFingerprints)
+  const sameFpRows = lockedSugs.filter((r) => matchFpSet.has(r.fingerprint))
+  const sameFpIdSet = new Set(sameFpRows.map((r) => r.id))
+  const deleteSameFpIds: string[] = []
+  for (const row of sameFpRows) {
+    if (row.status === 'applied') return null
+    if (row.status === 'pending') {
+      if (row.priority > incomingPriority) return null
+      if (row.priority < incomingPriority || forceRegenerate) {
+        deleteSameFpIds.push(row.id)
       } else {
         return null
       }
     } else {
       if (!forceRegenerate) return null
-      deleteSameFpId = existingSameFp.id
+      deleteSameFpIds.push(row.id)
     }
   }
 
@@ -405,7 +434,7 @@ export async function insertDreamProposalInLockedTx(
   let supersededIds: string[] = []
   if (isSingleTargetSuperseding) {
     const remainingPending = lockedSugs.filter(
-      (r) => r.status === 'pending' && r.id !== existingSameFp?.id,
+      (r) => r.status === 'pending' && !sameFpIdSet.has(r.id),
     )
     if (prop.kind === 'update') {
       for (const row of remainingPending) {
@@ -422,8 +451,11 @@ export async function insertDreamProposalInLockedTx(
     }
   }
 
-  if (deleteSameFpId) {
-    await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, deleteSameFpId))
+  if (deleteSameFpIds.length) {
+    await tx
+      .delete(dreamSuggestions)
+      .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(deleteSameFpIds)})`)
+    options?.onRemovedIds?.(deleteSameFpIds)
   }
   if (supersededIds.length) {
     if (forceRegenerate) {
@@ -436,6 +468,7 @@ export async function insertDreamProposalInLockedTx(
         .set({ status: 'rejected', decidedAt: now })
         .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(supersededIds)})`)
     }
+    options?.onRemovedIds?.(supersededIds)
   }
 
   const inserted = await tx

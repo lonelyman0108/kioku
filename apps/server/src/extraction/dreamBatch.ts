@@ -28,8 +28,10 @@ import {
   mergeSecretWarnings,
   mergeSuggestionReasons,
   prelockProposalSuggestionsInTx,
+  suggestionFingerprint,
 } from './reorganizeSuggestions'
 import { countDistinctHabitSessions } from './rollingEpisode'
+import { habitSetDiscriminator } from './suggestionDedup'
 
 export const DEFAULT_STANDARD_MAX_CALLS = 6
 export const MAX_STANDARD_SUBCALLS_PER_RUN = 12
@@ -636,6 +638,29 @@ function coalesceSingleTargetLinkProposals(
   return out
 }
 
+function deduplicateBatchProposals(
+  items: readonly { prop: ParsedDreamProposal; concreteVersions: number[] }[],
+): { prop: ParsedDreamProposal; concreteVersions: number[] }[] {
+  const out: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
+  const indexByFp = new Map<string, number>()
+  for (const item of items) {
+    const fp = suggestionFingerprint(
+      item.prop.kind,
+      item.prop.entryIds,
+      item.concreteVersions,
+      item.prop.actionDiscriminator,
+    )
+    const prevIdx = indexByFp.get(fp)
+    if (prevIdx === undefined) {
+      indexByFp.set(fp, out.length)
+      out.push(item)
+    } else if ((item.prop.priority ?? 0) > (out[prevIdx]!.prop.priority ?? 0)) {
+      out[prevIdx] = item
+    }
+  }
+  return out
+}
+
 // 单事务原子提交批次建议与已整理版本水位：
 // 1. 按 entries.id ASC 一次性锁齐全部水位行、提议目标及显式来源词条，再按 dream_suggestions.id ASC 锁齐关联建议
 // 2. 复验目标与来源均未删除、未过期、未漂移；若提议因此放弃，阻止关联（及省略来源的保守范围）存活摘要误推进水位
@@ -773,13 +798,14 @@ export async function commitDreamBatchProposalsAndWatermarks(
       rawValidProposals.push({ prop, concreteVersions })
     }
 
-    const validProposals = coalesceSingleTargetLinkProposals(rawValidProposals)
+    const validProposals = deduplicateBatchProposals(
+      coalesceSingleTargetLinkProposals(rawValidProposals),
+    )
     if (validProposals.length > 1) {
       await prelockProposalSuggestionsInTx(tx, validProposals)
     }
 
     const insertedIdSet = new Set<string>()
-    const insertedIds: string[] = []
     const committedLinks: { entryId: string; targetShortIds: string[] }[] = []
     const refreshedLinkTargetsInTx = new Set<string>()
     for (const { prop, concreteVersions } of validProposals) {
@@ -796,11 +822,11 @@ export async function commitDreamBatchProposalsAndWatermarks(
         onCommittedLinks: (entryId, targetShortIds) => {
           committedLinks.push({ entryId, targetShortIds })
         },
+        onRemovedIds: (removedIds) => {
+          for (const removedId of removedIds) insertedIdSet.delete(removedId)
+        },
       })
-      if (id && !insertedIdSet.has(id)) {
-        insertedIdSet.add(id)
-        insertedIds.push(id)
-      }
+      if (id) insertedIdSet.add(id)
       if (id && linkTargetId && effectiveForceRegenerate) {
         refreshedLinkTargetsInTx.add(linkTargetId)
       }
@@ -835,7 +861,7 @@ export async function commitDreamBatchProposalsAndWatermarks(
     }
 
     return {
-      insertedIds,
+      insertedIds: [...insertedIdSet],
       committedLinks,
       advancedCount: advanceIds.length,
       refreshedLinkTargetsInTx,
@@ -880,7 +906,10 @@ export function filterHabitCrossProposals(
       if (!target || !canFlowRealmInto(target.realms, taskRealms)) continue
       out.push({
         ...prop,
-        actionDiscriminator: clusterDiscriminator,
+        actionDiscriminator:
+          clusterEpisodes.length >= 2
+            ? habitSetDiscriminator(clusterEpisodes)
+            : clusterDiscriminator,
         sourceRefs: clusterEpisodes.map((ep) => ({ id: ep.id, version: ep.version })),
       })
     } else {

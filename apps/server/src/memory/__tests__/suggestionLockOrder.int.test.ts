@@ -23,7 +23,9 @@ import {
   loadExistingCrossSuggestions,
   prelockProposalSuggestionsInTx,
   reorganizePendingSuggestions,
+  suggestionFingerprint,
 } from '../../extraction/reorganizeSuggestions'
+import { classifySameSourceUpdate } from '../../extraction/suggestionDedup'
 import { commitRollingEpisodeUpdate } from '../../extraction/rollingEpisode'
 import { cleanupExpired } from '../../jobs/cleanup'
 import type { Jobs } from '../../jobs/queue'
@@ -2402,5 +2404,421 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     } finally {
       process.off('unhandledRejection', onUnhandled)
     }
+  })
+
+  it('自描述多源指纹 O(k) 淘汰混合升版与习惯簇、重复补链补录明文告警、首版兼容历史驳回且同批收敛不重复计数', async () => {
+    const svc = makeService()
+    const baseUpdate: ParsedDreamProposal = {
+      kind: 'update',
+      entryIds: [],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: '修订正文。',
+      proposedDisclosure: null,
+      proposedChangeSummary: '更新正文',
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: null,
+      proposedBootMode: null,
+      reason: '来源更新',
+    }
+
+    // 1. 六条摘要混合升版 [2,2,2,2,2,2] -> [3,3,3,3,3,4] 精确淘汰旧 pending，且迟到旧批次被拒；16 源 x 100 无关行毫秒级完成
+    const sixTarget = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '六摘要混合升版目标', content: '初始内容。', realms: ['work'] }),
+      )
+    ).entry
+    const sixShortIds = [
+      'm-sxa234',
+      'm-sxb234',
+      'm-sxc234',
+      'm-sxd234',
+      'm-sxe234',
+      'm-sxf234',
+    ] as const
+    const sixEps: (typeof entries.$inferSelect)[] = []
+    for (const sid of sixShortIds) {
+      const [ep] = await database.db
+        .insert(entries)
+        .values({
+          shortId: sid,
+          kind: 'episode',
+          title: `摘要 ${sid}`,
+          summary: '摘要',
+          content: '内容',
+          realms: ['work'],
+          envs: [],
+          projects: [],
+          runtimes: [],
+          topics: [],
+          searchTags: '',
+          version: 2,
+          dreamCheckedVersion: 1,
+        })
+        .returning()
+      sixEps.push(ep!)
+    }
+    const commitSix = async (eps: readonly (typeof sixEps)[number][], content: string) =>
+      commitDreamBatchProposalsAndWatermarks(database.db, {
+        watermarkRows: eps,
+        proposals: [
+          {
+            ...baseUpdate,
+            entryIds: [sixTarget.id],
+            proposedTitle: sixTarget.title,
+            proposedContent: content,
+          },
+        ],
+        rowById: new Map([
+          [sixTarget.id, { id: sixTarget.id, version: 1 }],
+          ...eps.map((ep) => [ep.id, { id: ep.id, version: ep.version }] as const),
+        ]),
+      })
+    expect((await commitSix(sixEps, '六摘要全二版修订。')).insertedIds).toHaveLength(1)
+    const sixBumped: (typeof entries.$inferSelect)[] = []
+    for (let i = 0; i < sixEps.length; i++) {
+      const nextVer = i === sixEps.length - 1 ? 4 : 3
+      const [updated] = await database.db
+        .update(entries)
+        .set({ version: nextVer })
+        .where(eq(entries.id, sixEps[i]!.id))
+        .returning()
+      sixBumped.push(updated!)
+    }
+    const bumpedCommit = await commitSix(sixBumped, '六摘要混合升版修订。')
+    expect(bumpedCommit.insertedIds).toHaveLength(1)
+    expect(bumpedCommit.advancedCount).toBe(6)
+    const pendingSix = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${sixTarget.id}::uuid = any(entry_ids)`),
+      )
+    expect(pendingSix).toEqual([{ content: '六摘要混合升版修订。' }])
+    const lateSix = await insertDreamProposal(
+      database.db,
+      {
+        ...baseUpdate,
+        entryIds: [sixTarget.id],
+        proposedTitle: sixTarget.title,
+        proposedContent: '迟到旧六摘要修订。',
+        actionDiscriminator: `from_batch:${sixShortIds.map((sid) => `${sid}:v${2}`).join(',')}`,
+      },
+      new Map([[sixTarget.id, { id: sixTarget.id, version: 1 }]]),
+    )
+    expect(lateSix).toBeNull()
+
+    // 16 源对 100 条无关 pending 分类无组合枚举开销
+    const b30 = '23456789abcdefghjkmnpqrstvwxyz'
+    const makeB30 = (prefix: string, n: number) =>
+      `m-${prefix}${b30[Math.floor(n / b30.length) % b30.length]}${b30[n % b30.length]}ab`
+    const sixteenDisc = `from_batch:${Array.from({ length: 16 }, (_, i) => `${makeB30('pa', i)}:v${3}`).join(',')}`
+    const unrelatedRows = Array.from({ length: 100 }, (_, i) => ({
+      entryIds: [sixTarget.id],
+      entryVersions: [1],
+      fingerprint: suggestionFingerprint(
+        'update',
+        [sixTarget.id],
+        [1],
+        `from_batch:${makeB30('qa', i)}:v${2},${makeB30('ra', i)}:v${2}`,
+      ),
+    }))
+    const startMs = Date.now()
+    for (const row of unrelatedRows) {
+      expect(classifySameSourceUpdate(row, sixteenDisc)).toBe('unrelated')
+    }
+    expect(Date.now() - startMs).toBeLessThan(100)
+
+    // 习惯簇 update 升版后同样通过 habit_set 精确淘汰旧 pending
+    const habitTarget = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '习惯簇更新目标', content: '旧规范。', realms: ['work'] }),
+      )
+    ).entry
+    const [habitTargetRow] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, habitTarget.id))
+    const [habEp1] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-hba234',
+        kind: 'episode',
+        title: '习惯甲',
+        summary: '习惯甲',
+        content: '偏好甲',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const [habEp2] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-hbb234',
+        kind: 'episode',
+        title: '习惯乙',
+        summary: '习惯乙',
+        content: '偏好乙',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const habProps1 = filterHabitCrossProposals(
+      [{ ...baseUpdate, entryIds: [habitTarget.id], proposedContent: '习惯首版修订。' }],
+      new Map([
+        [habitTargetRow!.id, habitTargetRow!],
+        [habEp1!.id, habEp1!],
+        [habEp2!.id, habEp2!],
+      ]),
+      ['work'],
+      'habit:legacy-placeholder',
+      2,
+      [habEp1!, habEp2!],
+    )
+    expect(
+      (
+        await commitDreamBatchProposalsAndWatermarks(database.db, {
+          watermarkRows: [],
+          proposals: habProps1,
+          rowById: new Map([[habitTarget.id, { id: habitTarget.id, version: 1 }]]),
+        })
+      ).insertedIds,
+    ).toHaveLength(1)
+    const [habEp1Bumped] = await database.db
+      .update(entries)
+      .set({ version: 2 })
+      .where(eq(entries.id, habEp1!.id))
+      .returning()
+    const habProps2 = filterHabitCrossProposals(
+      [{ ...baseUpdate, entryIds: [habitTarget.id], proposedContent: '习惯升版修订。' }],
+      new Map([
+        [habitTargetRow!.id, habitTargetRow!],
+        [habEp1Bumped!.id, habEp1Bumped!],
+        [habEp2!.id, habEp2!],
+      ]),
+      ['work'],
+      'habit:legacy-placeholder-2',
+      2,
+      [habEp1Bumped!, habEp2!],
+    )
+    expect(
+      (
+        await commitDreamBatchProposalsAndWatermarks(database.db, {
+          watermarkRows: [],
+          proposals: habProps2,
+          rowById: new Map([[habitTarget.id, { id: habitTarget.id, version: 1 }]]),
+        })
+      ).insertedIds,
+    ).toHaveLength(1)
+    const pendingHabit = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(eq(dreamSuggestions.status, 'pending'), sql`${habitTarget.id}::uuid = any(entry_ids)`),
+      )
+    expect(pendingHabit).toEqual([{ content: '习惯升版修订。' }])
+
+    // 2. 重复补链（无新增链接）仍合并新增明文告警，保持指纹与计数幂等，且批量快批拒绝
+    const dupWarnHost = (
+      await svc.create(consoleScope, entryInput({ title: '重复补链告警宿主', content: '宿主。' }))
+    ).entry
+    const dupWarnTgt = (
+      await svc.create(consoleScope, entryInput({ title: '重复补链目标', content: '目标。' }))
+    ).entry
+    const dupTracker = new DreamRunProposalTracker()
+    const dupRowMap = new Map([[dupWarnHost.id, { id: dupWarnHost.id, version: 1 }]])
+    const makeDupLink = (
+      secretWarnings: { label: string; location?: string }[] | null,
+    ): ParsedDreamProposal => ({
+      kind: 'link_entries',
+      entryIds: [dupWarnHost.id],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: [{ targetShortId: dupWarnTgt.shortId, relation: 'related', reason: '关联' }],
+      proposedBootMode: null,
+      secretWarnings,
+      reason: '重复补链',
+    })
+    const dupFirst = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeDupLink(null)],
+      rowById: dupRowMap,
+      forceRegenerate: true,
+      proposalTracker: dupTracker,
+    })
+    expect(dupFirst.insertedIds).toHaveLength(1)
+    const dupSugId = dupFirst.insertedIds[0]!
+    const [beforeDup] = await database.db
+      .select({
+        fp: dreamSuggestions.fingerprint,
+        warnings: dreamSuggestions.secretWarnings,
+      })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, dupSugId))
+    expect(beforeDup?.warnings).toBeNull()
+
+    const dupSecond = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeDupLink([{ label: 'API Key', location: '## 密钥' }])],
+      rowById: dupRowMap,
+      forceRegenerate: true,
+      proposalTracker: dupTracker,
+    })
+    expect(dupSecond.insertedIds).toHaveLength(0)
+    expect(dupSecond.committedLinks).toEqual([])
+    const [afterDup] = await database.db
+      .select({
+        fp: dreamSuggestions.fingerprint,
+        warnings: dreamSuggestions.secretWarnings,
+      })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, dupSugId))
+    expect(afterDup?.fp).toBe(beforeDup?.fp)
+    expect(afterDup?.warnings).toEqual([{ label: 'API Key', location: '## 密钥' }])
+    const dupBatchRes = await svc.applySuggestionsBatch({ items: [{ id: dupSugId }] })
+    expect(dupBatchRes.failedCount).toBe(1)
+    expect(dupBatchRes.results[0]?.code).toBe('unsafe_for_batch')
+
+    // 3. 正式来源首版兼容升级前历史已驳回无版本指纹，显式 forceRegenerate 与来源升版均可重新生成
+    const legacySrc = (
+      await svc.create(consoleScope, entryInput({ title: '历史驳回来源', content: '首版。' }))
+    ).entry
+    const legacyTgt = (
+      await svc.create(consoleScope, entryInput({ title: '历史驳回目标', content: '目标。' }))
+    ).entry
+    const legacyRejectedFp = suggestionFingerprint(
+      'update',
+      [legacyTgt.id],
+      [1],
+      `from:${legacySrc.shortId}`,
+    )
+    await database.db.insert(dreamSuggestions).values({
+      kind: 'update',
+      entryIds: [legacyTgt.id],
+      entryVersions: [1],
+      proposedTitle: legacyTgt.title,
+      proposedContent: '升级前已驳回内容。',
+      reason: '旧修订',
+      fingerprint: legacyRejectedFp,
+      status: 'rejected',
+      decidedAt: new Date(),
+    })
+    const legacyRowMap = new Map([[legacyTgt.id, { id: legacyTgt.id, version: 1 }]])
+    const version1Prop: ParsedDreamProposal = {
+      ...baseUpdate,
+      entryIds: [legacyTgt.id],
+      proposedTitle: legacyTgt.title,
+      proposedContent: '升级后首版重复建议。',
+      actionDiscriminator: `from:${legacySrc.shortId}:v${1}`,
+    }
+    // 来源仍在首版且未强制重跑 -> 命中历史驳回墓碑返回 null
+    expect(await insertDreamProposal(database.db, version1Prop, legacyRowMap)).toBeNull()
+    // 来源升至第二版 -> 不受旧首版驳回阻塞，可写入新建议
+    const version2Id = await insertDreamProposal(
+      database.db,
+      {
+        ...version1Prop,
+        proposedContent: '来源升二版后的新建议。',
+        actionDiscriminator: `from:${legacySrc.shortId}:v${2}`,
+      },
+      legacyRowMap,
+    )
+    expect(version2Id).toBeTruthy()
+    await database.db.delete(dreamSuggestions).where(eq(dreamSuggestions.id, version2Id!))
+    // 显式 forceRegenerate -> 清理历史驳回墓碑并允许重新生成首版建议
+    const forcedVer1Id = await insertDreamProposal(database.db, version1Prop, legacyRowMap, {
+      forceRegenerate: true,
+    })
+    expect(forcedVer1Id).toBeTruthy()
+
+    // 4. 摘要任务归一化后同批两条同指纹 update 在 forceRegenerate 下收敛为单条且不重复计数
+    const collTarget = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '同批碰撞目标', content: '正文。', realms: ['work'] }),
+      )
+    ).entry
+    const [collEp] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-cpa234',
+        kind: 'episode',
+        title: '同批碰撞摘要',
+        summary: '摘要',
+        content: '内容',
+        realms: ['work'],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })
+      .returning()
+    const normalizedDupProps = normalizeEpisodeCrossProposals(
+      [
+        {
+          ...baseUpdate,
+          entryIds: [collTarget.id],
+          proposedTitle: collTarget.title,
+          proposedContent: '第一条修订。',
+          actionDiscriminator: `from:${legacySrc.shortId}:v${1}`,
+        },
+        {
+          ...baseUpdate,
+          entryIds: [collTarget.id],
+          proposedTitle: collTarget.title,
+          proposedContent: '第二条修订。',
+          actionDiscriminator: `from:${legacyTgt.shortId}:v${1}`,
+        },
+      ],
+      collEp!,
+    )
+    const collCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [collEp!],
+      proposals: normalizedDupProps,
+      rowById: new Map([
+        [collTarget.id, { id: collTarget.id, version: 1 }],
+        [collEp!.id, { id: collEp!.id, version: 1 }],
+      ]),
+      forceRegenerate: true,
+    })
+    expect(collCommit.insertedIds).toHaveLength(1)
+    const [survivingColl] = await database.db
+      .select({ id: dreamSuggestions.id, status: dreamSuggestions.status })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, collCommit.insertedIds[0]!))
+    expect(survivingColl).toEqual({ id: collCommit.insertedIds[0], status: 'pending' })
   })
 })

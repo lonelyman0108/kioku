@@ -16,13 +16,14 @@ import { clipChars } from '../recall/recall'
 
 export const MAX_MERGED_REASON_CHARS = 300
 export const VERSIONED_SOURCE_DISC_RE = /^(?:reconcile|from):(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
+const FROM_VERSIONED_DISC_RE = /^from:(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
 const FROM_DISC_RE = /^from:(m-[2-9a-hjkmnp-tv-z]{6,8})$/
-const FROM_BATCH_DISC_RE = /^from_batch:(.+)$/
 const FROM_BATCH_ITEM_RE = /^(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
+const HABIT_SET_ITEM_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):v(\d+)$/
+const SELF_DESCRIBING_MULTI_SOURCE_RE = /^(?:from_batch|habit_set):/
+const SELF_DESCRIBING_DISC_MAX_CHARS = 1800
 const SUPERSEDE_VERSION_SCAN_SPAN = 500
 const NEWER_VERSION_SCAN_SPAN = 50
-const MAX_BATCH_OLDER_PROBES = 512
-const MAX_BATCH_NEWER_PROBES = 128
 
 export function suggestionFingerprint(
   kind: DreamSuggestionKind,
@@ -32,9 +33,36 @@ export function suggestionFingerprint(
 ): string {
   const pairs = entryIds.map((id, i) => `${id}:${entryVersions[i]!}`).sort()
   const suffix = discriminator ? `|${discriminator}` : ''
-  return createHash('sha256')
+  const digest = createHash('sha256')
     .update(`${kind}|${pairs.join(',')}${suffix}`)
     .digest('hex')
+  if (
+    kind === 'update' &&
+    discriminator &&
+    SELF_DESCRIBING_MULTI_SOURCE_RE.test(discriminator) &&
+    discriminator.length <= SELF_DESCRIBING_DISC_MAX_CHARS
+  ) {
+    return `${digest}|${discriminator}`
+  }
+  return digest
+}
+
+export function habitClusterDiscriminator(
+  rows: readonly { id: string; version: number }[],
+): string {
+  const key = rows
+    .map((r) => `${r.id}:${r.version}`)
+    .sort()
+    .join(',')
+  return `habit:${createHash('sha256').update(key).digest('hex').slice(0, 16)}`
+}
+
+export function habitSetDiscriminator(rows: readonly { id: string; version: number }[]): string {
+  const key = rows
+    .map((r) => `${r.id.toLowerCase()}:v${r.version}`)
+    .sort()
+    .join(',')
+  return `habit_set:${key}`
 }
 
 function linkItemCompleteness(item: ProposedLinkItem, fallbackTitle?: string): number {
@@ -213,75 +241,99 @@ export function findAnchorPendingUpdateId(
   )
 }
 
-function parseBatchSourceDisc(disc: string): { sid: string; ver: number }[] | null {
-  const m = FROM_BATCH_DISC_RE.exec(disc)
-  if (!m) return null
-  const parts = m[1]!.split(',')
+function parseMultiSourceDisc(
+  disc: string,
+): { kind: 'from_batch' | 'habit_set'; pairs: { key: string; ver: number }[] } | null {
+  const isBatch = disc.startsWith('from_batch:')
+  const isHabit = !isBatch && disc.startsWith('habit_set:')
+  if (!isBatch && !isHabit) return null
+  const body = disc.slice(isBatch ? 'from_batch:'.length : 'habit_set:'.length)
+  const parts = body.split(',')
   if (parts.length < 2) return null
-  const pairs: { sid: string; ver: number }[] = []
+  const itemRe = isBatch ? FROM_BATCH_ITEM_RE : HABIT_SET_ITEM_RE
+  const pairs: { key: string; ver: number }[] = []
+  const seenKeys = new Set<string>()
   for (const part of parts) {
-    const item = FROM_BATCH_ITEM_RE.exec(part)
+    const item = itemRe.exec(part)
     if (!item) return null
+    const key = item[1]!
     const ver = Number(item[2]!)
-    if (!Number.isInteger(ver) || ver < 1) return null
-    pairs.push({ sid: item[1]!, ver })
+    if (!Number.isInteger(ver) || ver < 1 || seenKeys.has(key)) return null
+    seenKeys.add(key)
+    pairs.push({ key, ver })
   }
-  return pairs
+  pairs.sort((a, b) => a.key.localeCompare(b.key))
+  return { kind: isBatch ? 'from_batch' : 'habit_set', pairs }
 }
 
-function probeBatchDeltas(
-  pairs: readonly { sid: string; ver: number }[],
-  direction: -1 | 1,
-  maxProbes: number,
-  matches: (disc: string) => boolean,
+function compareMultiSourceVectors(
+  existingPairs: readonly { key: string; ver: number }[],
+  incomingPairs: readonly { key: string; ver: number }[],
+): SameSourceRelation {
+  if (existingPairs.length !== incomingPairs.length) return 'unrelated'
+  let anyLt = false
+  let anyGt = false
+  for (let i = 0; i < existingPairs.length; i++) {
+    const a = existingPairs[i]!
+    const b = incomingPairs[i]!
+    if (a.key !== b.key) return 'unrelated'
+    if (a.ver < b.ver) anyLt = true
+    else if (a.ver > b.ver) anyGt = true
+    if (anyLt && anyGt) return 'unrelated'
+  }
+  if (!anyLt && !anyGt) return 'same'
+  return anyLt ? 'older' : 'newer'
+}
+
+// 兼容升级前历史指纹：来源仍在首版时的无版本 from:<sid>，以及同版本同成员的旧 habit:<16hex>
+export function legacyEquivalentFingerprints(
+  kind: DreamSuggestionKind,
+  entryIds: readonly string[],
+  entryVersions: readonly number[],
+  discriminator: string | undefined,
+): string[] {
+  if (kind !== 'update' || entryIds.length !== 1 || !discriminator) return []
+  const fromMatch = FROM_VERSIONED_DISC_RE.exec(discriminator)
+  if (fromMatch && Number(fromMatch[2]!) === 1) {
+    return [suggestionFingerprint('update', entryIds, entryVersions, `from:${fromMatch[1]!}`)]
+  }
+  const multi = parseMultiSourceDisc(discriminator)
+  if (multi?.kind === 'habit_set') {
+    const legacyDisc = habitClusterDiscriminator(
+      multi.pairs.map((p) => ({ id: p.key, version: p.ver })),
+    )
+    return [suggestionFingerprint('update', entryIds, entryVersions, legacyDisc)]
+  }
+  return []
+}
+
+export function matchesHabitClusterSuggestions(
+  existing: {
+    updateRecords: readonly { entryId: string; version: number; fingerprint: string }[]
+    distillRecords: readonly {
+      entryIds: readonly string[]
+      entryVersions: readonly number[]
+      fingerprint: string
+    }[]
+  },
+  clusterRows: readonly { id: string; version: number }[],
+  clusterDisc: string,
 ): boolean {
-  const k = pairs.length
-  const encode = (vers: readonly number[]) =>
-    `from_batch:${pairs.map((p, i) => `${p.sid}:v${vers[i]!}`).join(',')}`
-
-  let probes = 0
-  const baseVers = pairs.map((p) => p.ver)
-  const visited = new Set<string>([baseVers.join(',')])
-  const queue: number[][] = [baseVers]
-  let head = 0
-  while (head < queue.length && probes < maxProbes) {
-    const cur = queue[head++]!
-    for (let i = 0; i < k && probes < maxProbes; i++) {
-      const nextVal = cur[i]! + direction
-      if (nextVal < 1) continue
-      const next = cur.slice()
-      next[i] = nextVal
-      const key = next.join(',')
-      if (visited.has(key)) continue
-      visited.add(key)
-      probes += 1
-      if (matches(encode(next))) return true
-      queue.push(next)
-    }
-  }
-
-  const span = direction === -1 ? SUPERSEDE_VERSION_SCAN_SPAN : NEWER_VERSION_SCAN_SPAN
-  for (let step = 1; step <= span; step++) {
-    const uniform = pairs.map((p) => Math.max(1, p.ver + direction * step))
-    const key = uniform.join(',')
-    if (visited.has(key)) continue
-    visited.add(key)
-    if (matches(encode(uniform))) return true
-  }
-  const singleAxisSpan = Math.min(span, Math.max(50, Math.floor(1000 / k)))
-  for (let i = 0; i < k; i++) {
-    for (let step = 1; step <= singleAxisSpan; step++) {
-      const nextVal = pairs[i]!.ver + direction * step
-      if (nextVal < 1) break
-      const single = baseVers.slice()
-      single[i] = nextVal
-      const key = single.join(',')
-      if (visited.has(key)) continue
-      visited.add(key)
-      if (matches(encode(single))) return true
-    }
-  }
-  return false
+  const habitSetDisc = habitSetDiscriminator(clusterRows)
+  return (
+    existing.updateRecords.some((u) => {
+      const setFp = suggestionFingerprint('update', [u.entryId], [u.version], habitSetDisc)
+      if (setFp === u.fingerprint) return true
+      return (
+        suggestionFingerprint('update', [u.entryId], [u.version], clusterDisc) === u.fingerprint
+      )
+    }) ||
+    existing.distillRecords.some(
+      (d) =>
+        suggestionFingerprint('distill_episode', d.entryIds, d.entryVersions, clusterDisc) ===
+        d.fingerprint,
+    )
+  )
 }
 
 export type SameSourceRelation = 'older' | 'same' | 'legacy_unversioned' | 'newer' | 'unrelated'
@@ -324,10 +376,23 @@ export function classifySameSourceUpdate(
     return 'unrelated'
   }
 
-  const batchPairs = parseBatchSourceDisc(incomingDiscriminator)
-  if (batchPairs) {
-    if (probeBatchDeltas(batchPairs, -1, MAX_BATCH_OLDER_PROBES, matches)) return 'older'
-    if (probeBatchDeltas(batchPairs, 1, MAX_BATCH_NEWER_PROBES, matches)) return 'newer'
+  const incomingMulti = parseMultiSourceDisc(incomingDiscriminator)
+  if (incomingMulti) {
+    const sep = existingRow.fingerprint.indexOf('|')
+    if (sep >= 0) {
+      const existingDisc = existingRow.fingerprint.slice(sep + 1)
+      const existingMulti = parseMultiSourceDisc(existingDisc)
+      if (existingMulti && existingMulti.kind === incomingMulti.kind) {
+        const rel = compareMultiSourceVectors(existingMulti.pairs, incomingMulti.pairs)
+        if (rel !== 'unrelated' && matches(existingDisc)) return rel
+      }
+    }
+    if (incomingMulti.kind === 'habit_set' && incomingMulti.pairs.some((p) => p.ver > 1)) {
+      const allInitialLegacy = habitClusterDiscriminator(
+        incomingMulti.pairs.map((p) => ({ id: p.key, version: 1 })),
+      )
+      if (matches(allInitialLegacy)) return 'older'
+    }
     return 'unrelated'
   }
 
