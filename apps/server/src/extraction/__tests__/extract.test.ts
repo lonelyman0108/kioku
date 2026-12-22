@@ -52,10 +52,15 @@ vi.mock('../../models/client', async (importOriginal) => {
 
 import { extractEpisodeBatch, isTrivialSingleTurnBucket } from '../extract'
 import {
+  allocateAdaptiveSlotExtras,
   buildEpisodeMessages,
   buildRollingEpisodeMessages,
   evaluateEpisodeResponse,
+  MAX_REPLY_CHARS,
+  MAX_SUMMARY_CHARS,
   MAX_TRANSCRIPT_CHARS,
+  MAX_USER_CHARS,
+  MIN_USER_CHARS,
 } from '../prompt'
 import { computeTurnHash, resetRecentTurnHashCacheForTest } from '../rollingEpisode'
 
@@ -694,6 +699,252 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
     expect(emojiPacked).toContain('尾10')
   })
 
+  it('两阶段保底自适应输入预算：长用户输入放宽至 2,400 且保留 65% 头部，高密度长输入零额外丢轮', () => {
+    // 1. 水位均衡分配纯逻辑验证
+    expect(allocateAdaptiveSlotExtras([], 1_000)).toEqual([])
+    expect(allocateAdaptiveSlotExtras([100, 200], 0)).toEqual([0, 0])
+    expect(allocateAdaptiveSlotExtras([1_400, 300, 1_400, 300], 4_000)).toEqual([
+      1_400, 300, 1_400, 300,
+    ])
+    // 剩余预算紧张时先满足短需求槽位（回复 +300），再将余量均分给长用户输入槽位
+    expect(allocateAdaptiveSlotExtras([1_400, 300, 1_400, 300], 1_600)).toEqual([
+      500, 300, 500, 300,
+    ])
+    // 整数余量按较新槽位稳定补齐，不浪费可用预算
+    expect(allocateAdaptiveSlotExtras([100, 100], 1)).toEqual([0, 1])
+    expect(allocateAdaptiveSlotExtras([1, 100, 100], 4)).toEqual([1, 1, 2])
+
+    // 2. 单轮超长用户输入 + 长回复：用户放宽至 2,400（65% 头部约 1,559 字保护开头约束）且回复放宽至 600
+    const userHead = '开头约束：每周五前先发摘要结论。'
+    const userMidHeadMarker = '【头部65%内关键约束】'
+    const userDroppedMid = '中段填充：'.repeat(350)
+    const userTail = '结尾补充：输出用精简表格呈现。'
+    // 将关键约束放在约第 1,100 字符处：默认 20% 头部（480 字）会砍掉，65% 头部（1,559 字）必然保留
+    const longUser = `${userHead}${'背'.repeat(1_050)}${userMidHeadMarker}${userDroppedMid}${userTail}`
+    const longReply = `回复头：${'详'.repeat(1_000)}回复尾结论。`
+
+    const singleMsgs = buildEpisodeMessages(
+      [{ sessionId: 'sess-adapt', userText: longUser, replyText: longReply }],
+      { projectSlug: 'kioku', deviceKey: 'mac-mini' },
+      'zh-CN',
+    )
+    const singleBody = singleMsgs[1]!.content
+    expect(singleBody.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const singleUserLine = singleBody.split('\n').find((line) => line.startsWith('用户：')) ?? ''
+    const singleReplyLine = singleBody.split('\n').find((line) => line.startsWith('助手：')) ?? ''
+    expect([...singleUserLine.slice('用户：'.length)]).toHaveLength(MAX_USER_CHARS)
+    expect([...singleReplyLine.slice('助手：'.length)]).toHaveLength(MAX_REPLY_CHARS)
+    expect(singleUserLine).toContain(userHead)
+    expect(singleUserLine).toContain(userMidHeadMarker)
+    expect(singleUserLine).toContain(userTail)
+    expect(singleUserLine).toContain('…')
+
+    // 滚动重写路径同样自适应放宽长用户输入并保留 65% 头部与尾部
+    const rollingAnchor = {
+      title: '双场景协作记录',
+      summary: '已确认周报输出规范与日常工具栈。',
+      facts: ['主力设备为 Mac mini'],
+      directives: ['周报先列结论'],
+    }
+    const rollingSingle = buildRollingEpisodeMessages(
+      rollingAnchor,
+      [{ sessionId: 'sess-adapt', userText: longUser, replyText: longReply }],
+      { projectSlug: 'kioku' },
+      'zh-CN',
+    )[1]!.content
+    expect(rollingSingle.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    expect(rollingSingle).toContain(userMidHeadMarker)
+    expect(rollingSingle).toContain(userTail)
+
+    // 3. 中密度 5 轮长输入 + 长回复：全部 5 轮装入且用户与回复均自适应展开超出保底
+    const fiveLongTurns = Array.from({ length: 5 }, (_, i) => ({
+      sessionId: 'sess-five',
+      userText: `第${i + 1}轮头：${'甲'.repeat(2_500)}第${i + 1}轮尾`,
+      replyText: `答头${i + 1}：${'乙'.repeat(1_200)}答尾${i + 1}`,
+    }))
+    const fivePacked = buildEpisodeMessages(fiveLongTurns, {}, 'zh-CN')[1]!.content
+    expect(fivePacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const fiveUserLines = fivePacked.split('\n').filter((line) => line.startsWith('用户：'))
+    const fiveReplyLines = fivePacked.split('\n').filter((line) => line.startsWith('助手：'))
+    expect(fiveUserLines).toHaveLength(5)
+    expect(fiveReplyLines).toHaveLength(5)
+    for (const line of fiveUserLines) {
+      const len = [...line.slice('用户：'.length)].length
+      expect(len).toBeGreaterThan(MIN_USER_CHARS)
+      expect(len).toBeLessThanOrEqual(MAX_USER_CHARS)
+    }
+    for (const line of fiveReplyLines) {
+      expect([...line.slice('助手：'.length)]).toHaveLength(MAX_REPLY_CHARS)
+    }
+
+    // 4. 高密度 10 轮超长用户（每轮 2,600 字）+ 超长回复（每轮 2,000 字）：
+    //    第一阶段严格按 1,000 / 300 保底锁窗，零额外丢轮（至少保留 9 轮），且每轮保留开头需求与结尾诉求
+    const superHeavyTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-super',
+      userText: `超重需求头${i + 1}：${'述'.repeat(550)}【前65%要点${i + 1}】${'冗'.repeat(2_000)}超重结尾${i + 1}`,
+      replyText: `超重答头${i + 1}：${'详'.repeat(2_000)}超重答尾${i + 1}`,
+    }))
+    const superHeavyPacked = buildEpisodeMessages(superHeavyTurns, {}, 'zh-CN')[1]!.content
+    expect(superHeavyPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const superRetained = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      superHeavyPacked.includes(`超重需求头${idx}：`),
+    )
+    expect(superRetained.length).toBeGreaterThanOrEqual(9)
+    for (const idx of superRetained) {
+      expect(superHeavyPacked).toContain(`【前65%要点${idx}】`)
+      expect(superHeavyPacked).toContain(`超重结尾${idx}`)
+      expect(superHeavyPacked).toContain(`超重答头${idx}：`)
+      expect(superHeavyPacked).toContain(`超重答尾${idx}`)
+    }
+
+    // 5. 多会话混合 + 上下文头部 + 召回块在第二阶段自适应扩展后仍严格不超 MAX_TRANSCRIPT_CHARS
+    const multiSessionLongTurns = Array.from({ length: 6 }, (_, i) => ({
+      sessionId: i % 2 === 0 ? 'sess-alpha' : 'sess-beta',
+      userText: `多会话${i + 1}：${'文'.repeat(2_500)}末${i + 1}`,
+      replyText: `回${i + 1}：${'答'.repeat(1_000)}终${i + 1}`,
+    }))
+    const multiSessionPacked = buildEpisodeMessages(
+      multiSessionLongTurns,
+      {
+        projectSlug: 'kioku',
+        deviceKey: 'mac-mini',
+        deviceName: 'Mac Mini',
+        recalledEntries: [{ shortId: 'm-234abc', title: '常用部署规范' }],
+      },
+      'zh-CN',
+    )[1]!.content
+    expect(multiSessionPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 6. 非 BMP 尾部代理对防额外丢轮：10 轮 1,000 普通字符 + 350 🚀 用户输入与 300 字回复
+    //    首次抽取与滚动抽取均保持原有轮次（9 轮 / 8 轮），不因头尾截断拉长 UTF-16 成本而挤掉轮次
+    const nonBmpTailTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-nonbmp',
+      userText: `第${String(i + 1).padStart(2, '0')}轮${'甲'.repeat(996)}${'🚀'.repeat(350)}`,
+      replyText: '乙'.repeat(300),
+    }))
+    const nonBmpStandalone = buildEpisodeMessages(nonBmpTailTurns, {}, 'zh-CN')[1]!.content
+    expect(nonBmpStandalone.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const nonBmpStandaloneCount = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      nonBmpStandalone.includes(`第${String(idx).padStart(2, '0')}轮`),
+    ).length
+    expect(nonBmpStandaloneCount).toBe(9)
+
+    const nonBmpRolling = buildRollingEpisodeMessages(
+      rollingAnchor,
+      nonBmpTailTurns,
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(nonBmpRolling.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const nonBmpRollingCount = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      nonBmpRolling.includes(`第${String(idx).padStart(2, '0')}轮`),
+    ).length
+    expect(nonBmpRollingCount).toBe(9)
+
+    // 7. 第一阶段核算多会话标记成本：9 轮交替会话含尾部代理对（含/不含召回块）均严守 12,000 上限
+    const altSessionTurns = Array.from({ length: 9 }, (_, i) => ({
+      sessionId: i % 2 === 0 ? 'sess-one' : 'sess-two',
+      userText: `${'甲'.repeat(1_000)}${'🚀'.repeat(20)}`,
+      replyText: '乙'.repeat(300),
+    }))
+    const altWithoutRecalled = buildEpisodeMessages(altSessionTurns, {}, 'zh-CN')[1]!.content
+    expect(altWithoutRecalled.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const altWithRecalled = buildEpisodeMessages(
+      altSessionTurns,
+      { recalledEntries: [{ shortId: 'm-234abc', title: '会话边界约束' }] },
+      'zh-CN',
+    )[1]!.content
+    expect(altWithRecalled.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 8. 精确边界零丢轮：n-1 个分隔符核算下，刚好拼满 12,000 字的 10 轮输入必须全部保留
+    const exactFitTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-exact',
+      userText: '甲'.repeat(i === 0 ? 892 : 890),
+      replyText: '乙'.repeat(300),
+    }))
+    const exactFitBody = buildEpisodeMessages(exactFitTurns, { deviceName: 'kioku' }, 'zh-CN')[1]!
+      .content
+    expect(exactFitBody.length).toBe(MAX_TRANSCRIPT_CHARS)
+    expect(exactFitBody.split('\n').filter((line) => line.startsWith('用户：'))).toHaveLength(10)
+  })
+
+  it('三语抽取与滚动提示词覆盖编码与个人助理双场景，显式排除临时杂事、推测画像与无关第三方信息', () => {
+    const sampleTurns = [
+      { sessionId: 's1', userText: '记住我固定在东八区工作', replyText: '好的。' },
+    ]
+    const sampleAnchor = {
+      title: '协作约定',
+      summary: '记录日常工作与沟通习惯。',
+      facts: ['东八区工作'],
+      directives: [],
+    }
+    const checks = {
+      en: {
+        role: 'coding and personal assistant session',
+        personalFact: 'durable personal context',
+        excludeChatter: 'transient schedule chatter',
+        excludeProfile: 'speculative profiling',
+        excludeThirdParty: 'unrelated third-party personal details',
+        excludeAllFields: 'in title, summary, facts, or directives',
+      },
+      'zh-CN': {
+        role: '编码与个人助理会话',
+        personalFact: '长期有效',
+        excludeChatter: '临时日程流水',
+        excludeProfile: '推测性画像',
+        excludeThirdParty: '第三方个人信息',
+        excludeAllFields: '写入 title、summary、facts 或 directives',
+      },
+      'zh-TW': {
+        role: '程式開發與個人助理工作階段',
+        personalFact: '長期有效',
+        excludeChatter: '臨時行程流水帳',
+        excludeProfile: '推測性畫像',
+        excludeThirdParty: '第三方個人資訊',
+        excludeAllFields: '寫入 title、summary、facts 或 directives',
+      },
+    } as const
+
+    for (const locale of ['en', 'zh-CN', 'zh-TW'] as const) {
+      const expected = checks[locale]
+      const standaloneSys = buildEpisodeMessages(sampleTurns, {}, locale)[0]!.content
+      const rollingSys = buildRollingEpisodeMessages(sampleAnchor, sampleTurns, {}, locale)[0]!
+        .content
+      for (const sys of [standaloneSys, rollingSys]) {
+        expect(sys).toContain(expected.role)
+        expect(sys).toContain(expected.personalFact)
+        expect(sys).toContain(expected.excludeChatter)
+        expect(sys).toContain(expected.excludeProfile)
+        expect(sys).toContain(expected.excludeThirdParty)
+        expect(sys).toContain(expected.excludeAllFields)
+        expect(sys).toContain('500')
+      }
+      if (locale === 'en') {
+        expect(standaloneSys).not.toMatch(/[\u4e00-\u9fff]/)
+        expect(rollingSys).not.toMatch(/[\u4e00-\u9fff]/)
+      }
+    }
+
+    // 提示词要求 <= 500 字，解析层放宽至 MAX_SUMMARY_CHARS (800) 作容错上限
+    const midSummary = '摘'.repeat(650)
+    const parsedMid = evaluateEpisodeResponse(
+      JSON.stringify({ title: '容错摘要', summary: midSummary, facts: [], directives: [] }),
+    )
+    expect(parsedMid.status).toBe('summary')
+    if (parsedMid.status === 'summary') {
+      expect(parsedMid.data.summary).toBe(midSummary)
+    }
+
+    const overSummary = '超'.repeat(950)
+    const parsedOver = evaluateEpisodeResponse(
+      JSON.stringify({ title: '超限摘要', summary: overSummary, facts: [], directives: [] }),
+    )
+    expect(parsedOver.status).toBe('summary')
+    if (parsedOver.status === 'summary') {
+      expect([...parsedOver.data.summary]).toHaveLength(MAX_SUMMARY_CHARS)
+    }
+  })
+
   it('保留信号中的比较符与泛型尖括号，兼容空 summary 回退与旧版无信号响应', () => {
     const withAngles = evaluateEpisodeResponse(
       JSON.stringify({
@@ -904,6 +1155,50 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
           },
         ]),
       ).toBe(true)
+
+      // 超长用户输入跨 65% 截断边界含明文密钥时，必须先脱敏再头尾截断，严禁半截密钥逃逸出站
+      const headSecretKey = ['sk', 'proj', 'HeadZoneSecret112233445566778899'].join('-')
+      const cutBoundaryKey = ['sk', 'proj', 'CutBoundarySecret9876543210abcdef'].join('-')
+      const longSecretUser = `${headSecretKey}${'前'.repeat(1_530)}${cutBoundaryKey}${'后'.repeat(1_400)}结尾问题`
+      capturedMessages.length = 0
+      nextChatPayload = {
+        title: '长输入先脱敏后截断',
+        summary: '已完成超长输入脱敏验证。',
+        facts: ['服务监听 18920 端口'],
+        directives: [],
+      }
+      const cutDb = makeFakeExtractDb({
+        keys: [{ id: 'k-cut', envs: ['mac'], allowedRealms: ['work'] }],
+        turns: [
+          {
+            id: 2,
+            keyId: 'k-cut',
+            deviceKey: 'mac-mini',
+            projectSlug: 'kioku',
+            sessionId: 'sess-cut',
+            turnHash: computeTurnHash('u-cut', 'r-cut'),
+            userText: longSecretUser,
+            replyText: '已收到，按规范处理。',
+            createdAt: new Date(t0),
+          },
+        ],
+      })
+      const cutEntries = {
+        writeEpisode: vi.fn(async () => ({ shortId: 'm-sec002' })),
+      } as unknown as EntryService
+      await extractEpisodeBatch(cutDb, null, cutEntries, {
+        deviceKey: 'mac-mini',
+        projectSlug: 'kioku',
+        sessionId: 'sess-cut',
+      })
+      const cutOutbound = JSON.stringify(capturedMessages)
+      expect(cutOutbound).not.toContain('sk-proj')
+      expect(cutOutbound).not.toContain('HeadZoneSecret')
+      expect(cutOutbound).not.toContain('CutBoundarySecret')
+      expect(cutOutbound).not.toContain('9876543210abcdef')
+      expect(cutOutbound).toContain(SECRET_PATTERN_REPLACEMENT)
+      expect(cutOutbound).toContain('[REDACTED_SE…')
+      expect(cutOutbound).toContain('结尾问题')
     } finally {
       resetSecretScrubberForTest()
     }

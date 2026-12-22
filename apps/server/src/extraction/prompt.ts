@@ -15,9 +15,12 @@ import { stripThinkTags, type ChatMessage } from '../models/client'
 import { clipChars, clipHeadTail, inlineText, oneLine } from '../recall/text'
 
 export const MAX_TRANSCRIPT_CHARS = 12_000
-const MAX_USER_CHARS = 1_000
-const MIN_REPLY_CHARS = 300
-const MAX_REPLY_CHARS = 600
+export const MIN_USER_CHARS = 1_000
+export const MAX_USER_CHARS = 2_400
+export const USER_HEAD_RATIO = 0.65
+export const MIN_REPLY_CHARS = 300
+export const MAX_REPLY_CHARS = 600
+// 提示词要求模型将摘要控制在 500 字以内；解析层放宽至 800 字作容错上限，避免轻微超长被截断成残句
 export const MAX_SUMMARY_CHARS = 800
 const MAX_USED_SHORT_IDS = 24
 const RECALLED_TITLE_MAX_CHARS = 80
@@ -92,106 +95,68 @@ function buildRecalledBlock(
   return `${lines.join('\n')}\n\n`
 }
 
-function packRecentTurns(
-  turns: readonly BufferedTurnItem[],
-  budgetChars: number,
-  locale: Locale,
-): Array<{ sessionId: string; block: string }> {
-  interface WindowTurn {
-    sessionId: string
-    user: string
-    rawReply: string
-    replyCodePoints: number
-    baseCost: number
-    minBlock: string
-    minBlockCost: number
-  }
+// 水位均衡分配剩余字符预算：优先满足需求较小的槽位（长回复或中长用户输入），余量均分并将整数余数按较新槽位稳定补齐
+export function allocateAdaptiveSlotExtras(
+  needs: readonly number[],
+  extraBudget: number,
+): number[] {
+  const grants = new Array<number>(needs.length).fill(0)
+  let remainingBudget = Math.max(0, Math.floor(extraBudget))
+  if (remainingBudget <= 0 || needs.length === 0) return grants
 
-  // 先按回复保底上限确定可装入的最新轮次窗口，确保高密度长输入下绝不比 300 字方案多丢弃轮次
-  const window: WindowTurn[] = []
-  let minChars = 0
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const turn = turns[i]!
-    const user = clipChars(inlineText(turn.userText), MAX_USER_CHARS)
-    const rawReply = inlineText(turn.replyText)
-    const replyCodePoints = [...rawReply].length
-    const minReply = clipHeadTail(rawReply, MIN_REPLY_CHARS)
-    const minBlock = t(locale, 'agent.prompt.episodeTurn', { user, reply: minReply })
-    const minBlockCost = minBlock.length + 2
-    if (minChars + minBlockCost > budgetChars && window.length > 0) break
-    const baseCost = t(locale, 'agent.prompt.episodeTurn', { user, reply: '' }).length + 2
-    window.unshift({
-      sessionId: turn.sessionId?.trim() ?? '',
-      user,
-      rawReply,
-      replyCodePoints,
-      baseCost,
-      minBlock,
-      minBlockCost,
-    })
-    minChars += minBlockCost
-  }
+  const active = needs
+    .map((need, idx) => ({ idx, need: Math.max(0, Math.floor(need)) }))
+    .filter((slot) => slot.need > 0)
+    .sort((a, b) => a.need - b.need || a.idx - b.idx)
 
-  if (window.length === 0) return []
-
-  // 将窗口内剩余字符预算均分给需要展开的长回复，在 [MIN_REPLY_CHARS, MAX_REPLY_CHARS] 内自适应放宽
-  let fixedChars = 0
-  let expandableCount = 0
-  for (const item of window) {
-    if (item.replyCodePoints <= MIN_REPLY_CHARS) {
-      fixedChars += item.minBlockCost
+  for (let i = 0; i < active.length && remainingBudget > 0; i++) {
+    const remainingSlots = active.length - i
+    const fairShare = Math.floor(remainingBudget / remainingSlots)
+    const slot = active[i]!
+    if (slot.need <= fairShare) {
+      grants[slot.idx] = slot.need
+      remainingBudget -= slot.need
     } else {
-      fixedChars += item.baseCost
-      expandableCount++
+      const remainder = remainingBudget - fairShare * remainingSlots
+      const tailOrder = active.slice(i).sort((a, b) => b.idx - a.idx)
+      for (let j = 0; j < tailOrder.length; j++) {
+        grants[tailOrder[j]!.idx] = fairShare + (j < remainder ? 1 : 0)
+      }
+      break
     }
   }
-
-  const replyBudget =
-    expandableCount > 0
-      ? Math.min(
-          MAX_REPLY_CHARS,
-          Math.max(MIN_REPLY_CHARS, Math.floor((budgetChars - fixedChars) / expandableCount)),
-        )
-      : MIN_REPLY_CHARS
-
-  if (replyBudget <= MIN_REPLY_CHARS) {
-    return window.map((item) => ({ sessionId: item.sessionId, block: item.minBlock }))
-  }
-
-  const expanded: Array<{ sessionId: string; block: string }> = []
-  let expandedChars = 0
-  for (const item of window) {
-    const block =
-      item.replyCodePoints <= MIN_REPLY_CHARS
-        ? item.minBlock
-        : t(locale, 'agent.prompt.episodeTurn', {
-            user: item.user,
-            reply: clipHeadTail(item.rawReply, replyBudget),
-          })
-    expandedChars += block.length + 2
-    expanded.push({ sessionId: item.sessionId, block })
-  }
-
-  // 含非 BMP 字符导致 UTF-16 长度超预算时，回退至已验证不超预算的保底窗口
-  if (expandedChars > budgetChars) {
-    return window.map((item) => ({ sessionId: item.sessionId, block: item.minBlock }))
-  }
-  return expanded
+  return grants
 }
 
-export function buildEpisodeMessages(
-  turns: readonly BufferedTurnItem[],
-  context: EpisodePromptContext,
-  locale: Locale = DEFAULT_LOCALE,
-): ChatMessage[] {
-  const header = buildContextHeader(context, locale)
-  const recalledBlock = buildRecalledBlock(context.recalledEntries, locale)
-  const turnBudget = recalledBlock
-    ? Math.max(2_000, MAX_TRANSCRIPT_CHARS - header.length - recalledBlock.length)
-    : MAX_TRANSCRIPT_CHARS
-  // 按最新轮次优先保留，总长不超过 MAX_TRANSCRIPT_CHARS
-  const kept = packRecentTurns(turns, turnBudget, locale)
+// 在不超过码点上限与 UTF-16 长度上限的前提下保留最大头尾片段，防止尾部非 BMP 代理对拉长保底窗口而额外挤掉轮次
+function clipHeadTailWithinUtf16(
+  text: string,
+  maxCodePoints: number,
+  headRatio: number,
+  maxUtf16: number,
+): string {
+  const initial = clipHeadTail(text, maxCodePoints, headRatio)
+  if (initial.length <= maxUtf16) return initial
+  let lo = 0
+  let hi = Math.min(maxCodePoints, [...text].length) - 1
+  let best = ''
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const candidate = mid > 0 ? clipHeadTail(text, mid, headRatio) : ''
+    if (candidate.length <= maxUtf16) {
+      best = candidate
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return best
+}
 
+function buildSessionMarkedBlocks(
+  kept: readonly { sessionId: string; block: string }[],
+  locale: Locale,
+): string[] {
   // 同桶混入多个 sessionId 时显式标注会话边界，交替出现的同一会话沿用原编号，空白 sessionId 单独标注
   const distinctSessions = new Set(kept.map((item) => item.sessionId).filter(Boolean))
   const blocks: string[] = []
@@ -217,6 +182,187 @@ export function buildEpisodeMessages(
   } else {
     for (const item of kept) blocks.push(item.block)
   }
+  return blocks
+}
+
+function computeSessionMarkerOverhead(
+  window: readonly { sessionId: string }[],
+  locale: Locale,
+): number {
+  const distinctSessions = new Set(window.map((item) => item.sessionId).filter(Boolean))
+  if (distinctSessions.size <= 1) return 0
+  const sessionNumbers = new Map<string, number>()
+  let lastSession: string | null = null
+  let overhead = 0
+  for (const item of window) {
+    if (item.sessionId !== lastSession) {
+      lastSession = item.sessionId
+      let marker: string
+      if (!item.sessionId) {
+        marker = t(locale, 'agent.prompt.episodeSessionUnknown')
+      } else {
+        let num = sessionNumbers.get(item.sessionId)
+        if (num === undefined) {
+          num = sessionNumbers.size + 1
+          sessionNumbers.set(item.sessionId, num)
+        }
+        marker = t(locale, 'agent.prompt.episodeSessionNum', { num })
+      }
+      overhead += marker.length + 2
+    }
+  }
+  return overhead
+}
+
+function packRecentTurns(
+  turns: readonly BufferedTurnItem[],
+  budgetChars: number,
+  locale: Locale,
+  includeSessionMarkers = false,
+): Array<{ sessionId: string; block: string }> {
+  interface WindowTurn {
+    sessionId: string
+    rawUser: string
+    userCodePoints: number
+    minUser: string
+    minUserCodePoints: number
+    rawReply: string
+    replyCodePoints: number
+    minReply: string
+    minBlock: string
+  }
+
+  // 第一阶段严格按 1,000 字用户输入（UTF-16 成本不高于纯前缀截断）与 300 字回复保底锁定最新轮次窗口，
+  // 精确核算 n-1 个分隔符与多会话边界标记成本，确保零额外丢轮且不超预算
+  const window: WindowTurn[] = []
+  let minBlocksLength = 0
+  let markerChars = 0
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!
+    const sessionId = turn.sessionId?.trim() ?? ''
+    const rawUser = inlineText(turn.userText)
+    const userCodePoints = [...rawUser].length
+    const legacyFloorUtf16 = clipChars(rawUser, MIN_USER_CHARS).length
+    const minUser = clipHeadTailWithinUtf16(
+      rawUser,
+      MIN_USER_CHARS,
+      USER_HEAD_RATIO,
+      legacyFloorUtf16,
+    )
+    const minUserCodePoints = [...minUser].length
+    const rawReply = inlineText(turn.replyText)
+    const replyCodePoints = [...rawReply].length
+    const minReply = clipHeadTail(rawReply, MIN_REPLY_CHARS)
+    const minBlock = t(locale, 'agent.prompt.episodeTurn', { user: minUser, reply: minReply })
+
+    const nextWindowLength = window.length + 1
+    const nextBlocksLength = minBlocksLength + minBlock.length
+    const nextJoinSeparators = Math.max(0, nextWindowLength - 1) * 2
+    const nextMarkerChars = includeSessionMarkers
+      ? computeSessionMarkerOverhead([{ sessionId }, ...window], locale)
+      : 0
+    if (
+      nextBlocksLength + nextJoinSeparators + nextMarkerChars > budgetChars &&
+      window.length > 0
+    ) {
+      break
+    }
+
+    window.unshift({
+      sessionId,
+      rawUser,
+      userCodePoints,
+      minUser,
+      minUserCodePoints,
+      rawReply,
+      replyCodePoints,
+      minReply,
+      minBlock,
+    })
+    minBlocksLength = nextBlocksLength
+    markerChars = nextMarkerChars
+  }
+
+  if (window.length === 0) return []
+
+  // 第二阶段将窗口内剩余预算在长用户输入（上限 2,400，保留 65% 头部）与长回复（上限 600，保留 20% 头部）间自适应水位分配
+  const needs: number[] = []
+  let totalNeed = 0
+  for (const item of window) {
+    const userNeed = Math.max(
+      0,
+      Math.min(MAX_USER_CHARS, item.userCodePoints) - item.minUserCodePoints,
+    )
+    const replyNeed = Math.max(0, Math.min(MAX_REPLY_CHARS, item.replyCodePoints) - MIN_REPLY_CHARS)
+    needs.push(userNeed, replyNeed)
+    totalNeed += userNeed + replyNeed
+  }
+
+  const joinSeparators = Math.max(0, window.length - 1) * 2
+  const stage1JoinedLength = minBlocksLength + joinSeparators + markerChars
+  const maxExtra = budgetChars - stage1JoinedLength
+  if (totalNeed <= 0 || maxExtra <= 0) {
+    return window.map((item) => ({ sessionId: item.sessionId, block: item.minBlock }))
+  }
+
+  let candidateExtra = Math.min(totalNeed, maxExtra)
+  for (let attempt = 0; attempt < 4 && candidateExtra > 0; attempt++) {
+    const grants = allocateAdaptiveSlotExtras(needs, candidateExtra)
+    const grantedTotal = grants.reduce((acc, g) => acc + g, 0)
+    if (grantedTotal <= 0) break
+
+    const expanded: Array<{ sessionId: string; block: string }> = []
+    let expandedBlocksLength = 0
+    for (let i = 0; i < window.length; i++) {
+      const item = window[i]!
+      const userGrant = grants[i * 2]!
+      const replyGrant = grants[i * 2 + 1]!
+      const block =
+        userGrant === 0 && replyGrant === 0
+          ? item.minBlock
+          : t(locale, 'agent.prompt.episodeTurn', {
+              user:
+                userGrant > 0
+                  ? clipHeadTail(item.rawUser, item.minUserCodePoints + userGrant, USER_HEAD_RATIO)
+                  : item.minUser,
+              reply:
+                replyGrant > 0
+                  ? clipHeadTail(item.rawReply, MIN_REPLY_CHARS + replyGrant)
+                  : item.minReply,
+            })
+      expandedBlocksLength += block.length
+      expanded.push({ sessionId: item.sessionId, block })
+    }
+
+    const expandedJoinedLength = expandedBlocksLength + joinSeparators + markerChars
+    if (expandedJoinedLength <= budgetChars) {
+      return expanded
+    }
+
+    // 含非 BMP 代理对导致 UTF-16 长度超预算时，按实际膨胀比例保守回缩配额，仍超则回退保底窗口
+    const actualGrowth = expandedJoinedLength - stage1JoinedLength
+    const scaled =
+      actualGrowth > 0 ? Math.floor((grantedTotal * maxExtra) / actualGrowth) : candidateExtra - 1
+    const nextExtra = Math.min(grantedTotal - 1, scaled)
+    if (nextExtra <= 0 || nextExtra >= candidateExtra) break
+    candidateExtra = nextExtra
+  }
+
+  return window.map((item) => ({ sessionId: item.sessionId, block: item.minBlock }))
+}
+
+export function buildEpisodeMessages(
+  turns: readonly BufferedTurnItem[],
+  context: EpisodePromptContext,
+  locale: Locale = DEFAULT_LOCALE,
+): ChatMessage[] {
+  const header = buildContextHeader(context, locale)
+  const recalledBlock = buildRecalledBlock(context.recalledEntries, locale)
+  const prefix = `${header}${recalledBlock}`
+  const turnBudget = Math.max(2_000, MAX_TRANSCRIPT_CHARS - prefix.length)
+  // 按最新轮次优先保留，总长不超过 MAX_TRANSCRIPT_CHARS
+  const kept = packRecentTurns(turns, turnBudget, locale, true)
+  const blocks = buildSessionMarkedBlocks(kept, locale)
 
   const baseSystem = t(locale, 'agent.prompt.episodeSystem')
   const system = recalledBlock
@@ -225,7 +371,7 @@ export function buildEpisodeMessages(
 
   return [
     { role: 'system', content: system },
-    { role: 'user', content: `${header}${recalledBlock}${blocks.join('\n\n')}` },
+    { role: 'user', content: `${prefix}${blocks.join('\n\n')}` },
   ]
 }
 
