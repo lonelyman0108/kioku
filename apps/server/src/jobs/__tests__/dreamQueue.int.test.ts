@@ -7,10 +7,12 @@ import {
   RemoveQueuedDreamResponse,
   TriggerDreamResponse,
 } from '@kioku/contracts'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
+import { entries, entryEmbeddings } from '../../db/schema'
+import { buildEmbeddingText, embeddingContentHash } from '../../embedding/text'
 import { embedEntryIds } from '../../embedding/worker'
 import { EntryService } from '../../memory/service'
 import { recordDreamRun, updateDreamConfig } from '../../models/store'
@@ -859,6 +861,75 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
 
     releaseDream.resolve()
     await waitFor(() => !jobs.getDreamQueueSnapshot?.().running)
+  })
+
+  it('覆盖率为 100% 时手动校验索引可识别并入队修复陈旧哈希向量，仅改非嵌入元数据仍返回 queued=0', async () => {
+    const { masterKey, jobs, app, cookie, entrySvc, consoleScope } = await bootStack({
+      enableEmbedding: true,
+    })
+
+    const e1 = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '校验索引词条', content: '初始正文内容 oldvectorcontent。' }),
+    )
+    expect(await embedEntryIds(database.db, masterKey, [e1.entry.id])).toBe(1)
+
+    // 仅改非嵌入元数据：覆盖率 100% 且哈希未变，校验返回 queued=0 不空发任务
+    await entrySvc.update(consoleScope, e1.entry.shortId, {
+      topics: ['ops'],
+      expectedVersion: e1.entry.version,
+    })
+    const unchangedRes = RebuildEmbeddingsResponse.parse(
+      await (
+        await app.request('/v1/console/settings/embedding/backfill', {
+          method: 'POST',
+          headers: consoleHeaders(cookie),
+        })
+      ).json(),
+    )
+    expect(unchangedRes.queued).toBe(0)
+    expect(jobs.getEmbeddingBackfillState?.().recentRuns ?? []).toHaveLength(0)
+
+    // 离线更新正文导致已有向量行哈希过时（覆盖率仍 100%）：手动校验须入队 1 条并刷新向量
+    await entrySvc.update(consoleScope, e1.entry.shortId, {
+      content: '更新后的最新正文 newvectorcontent。',
+      expectedVersion: e1.entry.version + 1,
+    })
+    const staleRes = RebuildEmbeddingsResponse.parse(
+      await (
+        await app.request('/v1/console/settings/embedding/backfill', {
+          method: 'POST',
+          headers: consoleHeaders(cookie),
+        })
+      ).json(),
+    )
+    expect(staleRes.queued).toBe(1)
+
+    await waitFor(() => {
+      const bf = jobs.getEmbeddingBackfillState?.()
+      return Boolean(bf && !bf.running && bf.lastOutcome === 'ok' && bf.lastUpdatedCount === 1)
+    })
+
+    const [latestEntry] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, e1.entry.id))
+    const [latestEmb] = await database.db
+      .select()
+      .from(entryEmbeddings)
+      .where(eq(entryEmbeddings.entryId, e1.entry.id))
+    expect(latestEmb!.contentHash).toBe(embeddingContentHash(buildEmbeddingText(latestEntry!)))
+
+    // 修复后再次手动校验应返回 queued=0
+    const afterFixRes = RebuildEmbeddingsResponse.parse(
+      await (
+        await app.request('/v1/console/settings/embedding/backfill', {
+          method: 'POST',
+          headers: consoleHeaders(cookie),
+        })
+      ).json(),
+    )
+    expect(afterFixRes.queued).toBe(0)
   })
 
   it('定时探测在队列空闲时按需入队执行，且服务启动时经 findJobs 水合残留队列镜像', async () => {

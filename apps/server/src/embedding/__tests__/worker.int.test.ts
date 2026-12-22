@@ -1,11 +1,13 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import { serializeEpisodeSignals } from '@kioku/contracts'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Database } from '../../db/client'
 import { entries, entryEmbeddings, settings } from '../../db/schema'
+import { writeEpisodeRecord } from '../../extraction/rollingEpisode'
 import { EntryService } from '../../memory/service'
 import { ModelClientError } from '../../models/client'
 import {
@@ -23,6 +25,7 @@ import {
 } from '../../testing/fakeOpenAi'
 import {
   countMissingEmbeddings,
+  countPendingBackfillEmbeddings,
   EMBEDDING_TEXT_VERSION_SETTING_KEY,
   runBackfillEmbeddings,
 } from '../jobs'
@@ -33,7 +36,12 @@ import {
   EMBEDDING_TEXT_VERSION,
   embeddingContentHash,
 } from '../text'
-import { EMBED_BATCH_MAX_CHARS, embedEntryIds, type EmbedProgress } from '../worker'
+import {
+  EMBED_BATCH_MAX_CHARS,
+  embedEntryIds,
+  purgeStaleEmbeddings,
+  type EmbedProgress,
+} from '../worker'
 
 const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
@@ -584,6 +592,301 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       warnSpy.mockRestore()
       await new Promise<void>((resolve, reject) => {
         mockServer.close((err) => (err ? reject(err) : resolve()))
+      })
+    }
+  })
+
+  it('精确比对内容哈希补齐已变更词条与活跃摘要的陈旧向量，仅改非嵌入元数据时零误报零调用', async () => {
+    const masterKey = testMasterKey()
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+      baseUrl: fakeAi.baseUrl,
+      model: 'fake-embed-1024',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+
+    const entrySvc = new EntryService(database.db, masterKey, null)
+    const edited = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '部署约定', content: '初始端口为 8080，供校验哈希漂移。' }),
+    )
+    const metadataOnly = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '稳定约定', content: '正文保持不变，仅改非嵌入元数据。' }),
+    )
+    const { row: episodeRow } = await writeEpisodeRecord(database.db, {
+      title: '会话摘要甲',
+      content: '排查了镜像构建缓存。',
+      facts: ['构建镜像需要开启 BuildKit'],
+      directives: ['提交前先跑快速检查'],
+    })
+
+    // 首次补齐写入全部向量与嵌入文本版本号
+    expect(await runBackfillEmbeddings(database.db, masterKey)).toBe(3)
+    expect(await countMissingEmbeddings(database.db, 'fake-embed-1024')).toBe(0)
+    expect(await countPendingBackfillEmbeddings(database.db, 'fake-embed-1024')).toBe(0)
+
+    // 仅修改非嵌入字段（topics、bootMode、verified）：updated_at 递增，但嵌入文本哈希未变，须保持零误报与零调用
+    await entrySvc.update(consoleScope, metadataOnly.entry.shortId, {
+      topics: ['ops', 'stable'],
+      bootMode: 'index',
+      verified: true,
+      expectedVersion: metadataOnly.entry.version,
+    })
+    fakeAi.requests.length = 0
+    expect(await countPendingBackfillEmbeddings(database.db, 'fake-embed-1024')).toBe(0)
+    expect(await runBackfillEmbeddings(database.db, masterKey)).toBe(0)
+    expect(extractEmbeddingInputs(fakeAi.requests)).toHaveLength(0)
+
+    // 离线更新正式词条正文与摘要信号（未走异步队列）：缺失行仍为 0，待补齐精确检出 2 条
+    await entrySvc.update(consoleScope, edited.entry.shortId, {
+      content: '最新端口已调整为 18920，旧向量应被精确识别。',
+      expectedVersion: edited.entry.version,
+    })
+    await database.db
+      .update(entries)
+      .set({
+        disclosure: serializeEpisodeSignals({
+          facts: ['构建镜像统一使用多架构 manifest'],
+          directives: ['提交前先跑完整门禁'],
+        }),
+        updatedAt: sql`now()`,
+      })
+      .where(eq(entries.id, episodeRow.id))
+
+    expect(await countMissingEmbeddings(database.db, 'fake-embed-1024')).toBe(0)
+    expect(await countPendingBackfillEmbeddings(database.db, 'fake-embed-1024')).toBe(2)
+
+    fakeAi.requests.length = 0
+    expect(await runBackfillEmbeddings(database.db, masterKey)).toBe(2)
+    const sent = extractEmbeddingInputs(fakeAi.requests).flat()
+    expect(sent).toHaveLength(2)
+    expect(sent.join('\n')).toContain('18920')
+    expect(sent.join('\n')).toContain('多架构 manifest')
+    expect(sent.join('\n')).not.toContain('稳定约定')
+
+    // 修复完成后再次校验应为零待补齐、零模型调用
+    fakeAi.requests.length = 0
+    expect(await countPendingBackfillEmbeddings(database.db, 'fake-embed-1024')).toBe(0)
+    expect(await runBackfillEmbeddings(database.db, masterKey)).toBe(0)
+    expect(extractEmbeddingInputs(fakeAi.requests)).toHaveLength(0)
+  })
+
+  it('在途嵌入响应晚于并发编辑、软删、摘要失活或模型切换返回时，丢弃失效向量绝不覆盖新状态', async () => {
+    const gate: {
+      armed: boolean
+      onReached: (() => void) | null
+      release: (() => void) | null
+    } = { armed: false, onReached: null, release: null }
+
+    const barrierServer: Server = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          input?: unknown
+          model?: string
+        }
+        const inputs = Array.isArray(body.input)
+          ? body.input.map(String)
+          : [String(body.input ?? '')]
+
+        const finish = () => {
+          res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+          res.end(
+            JSON.stringify({
+              object: 'list',
+              model: body.model ?? 'barrier-embed',
+              data: inputs.map((text, index) => ({
+                object: 'embedding',
+                index,
+                embedding: deterministicVector(text),
+              })),
+            }),
+          )
+        }
+
+        if (gate.armed) {
+          gate.armed = false
+          const notify = gate.onReached
+          gate.onReached = null
+          gate.release = () => {
+            gate.release = null
+            finish()
+          }
+          notify?.()
+          return
+        }
+        finish()
+      })
+    })
+
+    await new Promise<void>((resolve) => barrierServer.listen(0, '127.0.0.1', () => resolve()))
+    const { port } = barrierServer.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${port}/v1`
+
+    const armGate = () => {
+      gate.armed = true
+      gate.release = null
+      return new Promise<void>((resolve) => {
+        gate.onReached = resolve
+      })
+    }
+
+    try {
+      const masterKey = testMasterKey()
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl,
+        model: 'barrier-model-a',
+        apiKey: 'sk-test',
+        enabled: true,
+      })
+      const entrySvc = new EntryService(database.db, masterKey, null)
+
+      // 场景一：旧请求晚于新编辑与新向量写回，须丢弃旧向量并回调通知漂移 ID，绝不覆盖新向量
+      const raceEdited = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '并发编辑词条', content: '第一版正文内容 versiononealpha。' }),
+      )
+      const editGateReached = armGate()
+      const staleSkippedEdit: string[] = []
+      const slowEditPromise = embedEntryIds(
+        database.db,
+        masterKey,
+        [raceEdited.entry.id],
+        undefined,
+        undefined,
+        {
+          onStaleSkipped: (ids) => staleSkippedEdit.push(...ids),
+        },
+      )
+      await editGateReached
+
+      await entrySvc.update(consoleScope, raceEdited.entry.shortId, {
+        content: '第二版最新正文内容 versiontwobeta。',
+        expectedVersion: raceEdited.entry.version,
+      })
+      expect(await embedEntryIds(database.db, masterKey, [raceEdited.entry.id])).toBe(1)
+
+      gate.release?.()
+      expect(await slowEditPromise).toBe(0)
+      expect(staleSkippedEdit).toEqual([raceEdited.entry.id])
+
+      const [latestEditRow] = await database.db
+        .select()
+        .from(entries)
+        .where(eq(entries.id, raceEdited.entry.id))
+      const [storedEditEmb] = await database.db
+        .select()
+        .from(entryEmbeddings)
+        .where(eq(entryEmbeddings.entryId, raceEdited.entry.id))
+      const expectedV2Text = buildEmbeddingText(latestEditRow!)
+      expect(storedEditEmb!.contentHash).toBe(embeddingContentHash(expectedV2Text))
+      expectVectorCloseTo(storedEditEmb!.embedding, deterministicVector(expectedV2Text))
+
+      // 场景二：请求在途期间词条被软删除，须丢弃响应且不写入孤儿向量行
+      const raceDeleted = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '并发删除词条', content: '即将被软删除的正文内容。' }),
+      )
+      const deleteGateReached = armGate()
+      const staleSkippedDelete: string[] = []
+      const slowDeletePromise = embedEntryIds(
+        database.db,
+        masterKey,
+        [raceDeleted.entry.id],
+        undefined,
+        undefined,
+        {
+          onStaleSkipped: (ids) => staleSkippedDelete.push(...ids),
+        },
+      )
+      await deleteGateReached
+      await entrySvc.remove(consoleScope, raceDeleted.entry.shortId)
+      gate.release?.()
+
+      expect(await slowDeletePromise).toBe(0)
+      expect(staleSkippedDelete).toEqual([])
+      expect(
+        await database.db
+          .select()
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.entryId, raceDeleted.entry.id)),
+      ).toHaveLength(0)
+
+      // 场景三：请求在途期间会话摘要信号被清空或摘要过期，须丢弃响应且不写入向量行
+      const { row: epCleared } = await writeEpisodeRecord(database.db, {
+        title: '信号清空摘要',
+        content: '记录临时排查过程。',
+        facts: ['临时排查事实甲'],
+      })
+      const { row: epExpired } = await writeEpisodeRecord(database.db, {
+        title: '并发过期摘要',
+        content: '记录临时排查过程乙。',
+        directives: ['临时流程指令乙'],
+      })
+      const epGateReached = armGate()
+      const staleSkippedEp: string[] = []
+      const slowEpPromise = embedEntryIds(
+        database.db,
+        masterKey,
+        [epCleared.id, epExpired.id],
+        undefined,
+        undefined,
+        {
+          onStaleSkipped: (ids) => staleSkippedEp.push(...ids),
+        },
+      )
+      await epGateReached
+      await database.db
+        .update(entries)
+        .set({ disclosure: null, updatedAt: sql`now()` })
+        .where(eq(entries.id, epCleared.id))
+      await database.db
+        .update(entries)
+        .set({ validTo: sql`now() - interval '1 minute'`, updatedAt: sql`now()` })
+        .where(eq(entries.id, epExpired.id))
+      gate.release?.()
+
+      expect(await slowEpPromise).toBe(0)
+      expect(staleSkippedEp).toEqual([])
+      expect(
+        await database.db
+          .select()
+          .from(entryEmbeddings)
+          .where(inArray(entryEmbeddings.entryId, [epCleared.id, epExpired.id])),
+      ).toHaveLength(0)
+
+      // 场景四：请求在途期间切换嵌入模型并清理旧模型向量，旧模型响应须丢弃绝不复活旧模型行
+      const raceSwitched = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '并发切模型词条', content: '切换模型期间在途的词条正文。' }),
+      )
+      const switchGateReached = armGate()
+      const slowSwitchPromise = embedEntryIds(database.db, masterKey, [raceSwitched.entry.id])
+      await switchGateReached
+
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl,
+        model: 'barrier-model-b',
+        apiKey: 'sk-test',
+        enabled: true,
+      })
+      await purgeStaleEmbeddings(database.db, 'barrier-model-b')
+      gate.release?.()
+
+      expect(await slowSwitchPromise).toBe(0)
+      expect(
+        await database.db
+          .select()
+          .from(entryEmbeddings)
+          .where(eq(entryEmbeddings.entryId, raceSwitched.entry.id)),
+      ).toHaveLength(0)
+    } finally {
+      gate.release?.()
+      barrierServer.closeAllConnections()
+      await new Promise<void>((resolve, reject) => {
+        barrierServer.close((err) => (err ? reject(err) : resolve()))
       })
     }
   })

@@ -1,9 +1,13 @@
-import type { EmbeddingCoverage, ModelCallTriggerSource } from '@kioku/contracts'
-import { and, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import {
+  hasEpisodeSignals,
+  type EmbeddingCoverage,
+  type ModelCallTriggerSource,
+} from '@kioku/contracts'
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
-import type { Db } from '../db/client'
+import { withTx, type Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { getEnvDefaultLocale, loadInstanceLocale } from '../i18n'
 import { embedTexts, ModelClientError } from '../models/client'
@@ -56,6 +60,18 @@ export interface EmbedCallMeta {
   purpose?: 'embed_entry' | 'embed_backfill' | undefined
   triggerSource?: ModelCallTriggerSource | undefined
   jobId?: string | undefined
+  onStaleSkipped?: ((entryIds: readonly string[]) => void) | undefined
+}
+
+function isRowStillEmbeddable(
+  row: Pick<typeof entries.$inferSelect, 'deletedAt' | 'kind' | 'validTo' | 'disclosure'>,
+  now: Date,
+): boolean {
+  if (row.deletedAt !== null) return false
+  if (row.kind === 'entry') return true
+  if (row.kind !== 'episode') return false
+  if (row.validTo !== null && row.validTo <= now) return false
+  return hasEpisodeSignals(row.disclosure)
 }
 
 export async function getEmbeddingCoverage(
@@ -166,6 +182,7 @@ export async function embedEntryIds(
   onProgress?.({ processed: 0, total: pending.length, model: conn.model })
 
   let updated = 0
+  let processed = 0
 
   const buildEmbedOptions = (items: readonly PendingEmbedItem[]) => ({
     maxRetries: 1,
@@ -185,30 +202,83 @@ export async function embedEntryIds(
     vectors: readonly number[][],
   ): Promise<void> => {
     // 嵌入 HTTP 请求在途期间若收到中止信号，丢弃本批尚未落库的向量结果
-    if (signal?.aborted) return
-    // 按主键顺序执行单条批量多行 UPSERT，减少写库往返并避免并发交叉加锁死锁
-    const upsertRows = items
-      .map((item, idx) => ({
-        entryId: item.id,
-        model: conn.model,
-        contentHash: item.hash,
-        embedding: vectors[idx]!,
-        updatedAt: sql`now()`,
-      }))
-      .sort((a, b) => (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0))
-    await db
-      .insert(entryEmbeddings)
-      .values(upsertRows)
-      .onConflictDoUpdate({
-        target: [entryEmbeddings.entryId, entryEmbeddings.model],
-        set: {
-          contentHash: sql`excluded.content_hash`,
-          embedding: sql`excluded.embedding`,
-          updatedAt: sql`now()`,
-        },
-      })
-    updated += items.length
-    onProgress?.({ processed: updated, total: pending.length, model: conn.model })
+    if (signal?.aborted || !items.length) return
+    // 在短事务内按词条主键升序加锁复核当前模型绑定、词条存活状态与内容哈希，拦截乱序旧响应覆盖新内容或写回已删/失活词条
+    const ordered = items
+      .map((item, idx) => ({ item, vector: vectors[idx]! }))
+      .sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))
+    const orderedIds = ordered.map((entry) => entry.item.id)
+
+    const { written, driftedIds } = await withTx(db, async (tx, now) => {
+      const activeConn = await loadResolvedModelForSlot(
+        tx,
+        masterKey,
+        'embedding',
+        null,
+        locale,
+      ).catch(() => null)
+      if (!activeConn || activeConn.model !== conn.model) {
+        return { written: 0, driftedIds: [] as string[] }
+      }
+
+      const lockedRows = await tx
+        .select()
+        .from(entries)
+        .where(inArray(entries.id, orderedIds))
+        .orderBy(asc(entries.id))
+        .for('update')
+      const lockedById = new Map(lockedRows.map((row) => [row.id, row]))
+
+      const upsertRows: {
+        entryId: string
+        model: string
+        contentHash: string
+        embedding: number[]
+        updatedAt: Date
+      }[] = []
+      const drifted: string[] = []
+
+      for (const { item, vector } of ordered) {
+        const latest = lockedById.get(item.id)
+        if (!latest || !isRowStillEmbeddable(latest, now)) continue
+        const latestText = buildEmbeddingText(latest)
+        if (!latestText) continue
+        const latestHash = embeddingContentHash(latestText)
+        if (latestHash !== item.hash) {
+          drifted.push(item.id)
+          continue
+        }
+        upsertRows.push({
+          entryId: item.id,
+          model: conn.model,
+          contentHash: item.hash,
+          embedding: vector,
+          updatedAt: now,
+        })
+      }
+
+      if (upsertRows.length > 0) {
+        await tx
+          .insert(entryEmbeddings)
+          .values(upsertRows)
+          .onConflictDoUpdate({
+            target: [entryEmbeddings.entryId, entryEmbeddings.model],
+            set: {
+              contentHash: sql`excluded.content_hash`,
+              embedding: sql`excluded.embedding`,
+              updatedAt: sql`excluded.updated_at`,
+            },
+          })
+      }
+      return { written: upsertRows.length, driftedIds: drifted }
+    })
+
+    updated += written
+    processed += items.length
+    onProgress?.({ processed, total: pending.length, model: conn.model })
+    if (driftedIds.length > 0) {
+      callMeta?.onStaleSkipped?.(driftedIds)
+    }
   }
 
   // 遇到输入超限/请求体被拒时二分拆批隔离毒丸，单条可缩短时回退 2,500 字截断并保留原始哈希防重复重试；无法缩短或降级后仍失败则原样抛出，避免吞掉上游配置错误

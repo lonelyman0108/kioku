@@ -18,7 +18,7 @@ import { sql } from 'drizzle-orm'
 import { consoleAuditActor } from '../audit/context'
 import { AuditService } from '../audit/service'
 import { resolveEmbeddingPurgePlan } from '../embedding/canary'
-import { countMissingEmbeddings } from '../embedding/jobs'
+import { countPendingBackfillEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
@@ -365,12 +365,12 @@ export function settingsRoutes(deps: Deps) {
       if (!coverage.model) {
         return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
       }
-      const missing = await countMissingEmbeddings(deps.db, coverage.model)
-      if (missing === 0) {
+      const pending = await countPendingBackfillEmbeddings(deps.db, coverage.model)
+      if (pending === 0) {
         return c.json({ queued: 0 }, 200)
       }
-      const enqueued = await deps.jobs?.enqueueBackfill({ total: missing, model: coverage.model })
-      return c.json({ queued: enqueued === false ? 0 : missing }, 200)
+      const enqueued = await deps.jobs?.enqueueBackfill({ total: pending, model: coverage.model })
+      return c.json({ queued: enqueued === false ? 0 : pending }, 200)
     })
     .openapi(cancelBackfillRoute, async (c) => {
       const cancelled = (await deps.jobs?.cancelEmbeddingBackfill?.()) ?? false

@@ -698,6 +698,7 @@ export async function startJobs(options: {
 
   const entryService = new EntryService(options.db, options.masterKey, jobsApi)
 
+  const requeueDrifted = (ids: readonly string[]) => ids.forEach(jobsApi.enqueueEmbed)
   await boss.work<EmbedJobTarget>(
     EMBED_ENTRY,
     { batchSize: EMBED_BATCH, burstWhenBatchFull: true },
@@ -708,6 +709,7 @@ export async function startJobs(options: {
         batch.map((job) => job.data),
         stopController.signal,
         batch[0]?.id,
+        requeueDrifted,
       )
     },
   )
@@ -742,6 +744,7 @@ export async function startJobs(options: {
             backfillProgress = progress
           },
           job.id,
+          requeueDrifted,
         )
         if (updated > 0) console.log(`向量补齐完成：更新 ${updated} 条`)
         recordBackfillRun({
