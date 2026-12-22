@@ -26,7 +26,7 @@ import {
   type FakeOpenAiServer,
 } from '../../testing/fakeOpenAi'
 import { compileBoot, formatBootBlock, loadRecentEntries } from '../boot'
-import { formatRecallBlock, recallEntries } from '../recall'
+import { formatRecallBlock, recallEntries, type RecallStageDiagnostics } from '../recall'
 
 describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回', () => {
   let database: Database
@@ -873,6 +873,175 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       if (orthoHit) {
         expect(targetHit!.score).toBeGreaterThan(orthoHit.score + 0.35)
       }
+    } finally {
+      fakeAi.setEmbedHandler(deterministicVector)
+    }
+  })
+
+  it('BM25 触发 Top-32 截断时对 vecOnly 候选对称补算全文分，且弱语义噪音不得借补算解锁强场景加分', async () => {
+    const masterKey = testMasterKey()
+    const queryVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    queryVec[0] = 1
+    fakeAi.setEmbedHandler(() => queryVec)
+
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+      baseUrl: fakeAi.baseUrl,
+      model: 'backfill-fts-model',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+
+    const entrySvc = new EntryService(database.db, masterKey, null)
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    // 批量写入 80 条无关背景词条以模拟真实语料规模（避免 34 条词面占位占满总库导致 IDF 归零）
+    await database.db.insert(entries).values(
+      Array.from({ length: 80 }, (_, i) => ({
+        shortId: `m-bg${String(i + 2000)
+          .replace(/0/g, 'a')
+          .replace(/1/g, 'b')}`,
+        kind: 'entry' as const,
+        title: `日常背景知识库条目 ${i}`,
+        summary: null,
+        content: `常规项目文档说明与架构笔记编号 ${i}。`,
+        disclosure: null,
+        realms: [],
+        envs: [],
+        projects: [],
+        runtimes: [],
+        topics: [],
+        searchTags: '',
+        version: 1,
+        dreamCheckedVersion: 0,
+      })),
+    )
+
+    // 插入 34 条强词面匹配且向量正交（sim=0）的占位记忆，填满 BM25 Top-32
+    const orthoVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    orthoVec[2] = 1
+    const decoyIds: string[] = []
+    for (let i = 0; i < 34; i++) {
+      const created = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: `星云网关超时排查记录 ${i}`,
+          content: `星云网关超时排查步骤与结论编号 ${i}。`,
+        }),
+      )
+      decoyIds.push(created.entry.id)
+    }
+
+    const filler = Array.from({ length: 120 }, (_, i) => `冗余背景词条编号${i}`).join(' ')
+    // 1. 真实对称补算目标：正文末尾命中查询词，因篇幅长且无标题命中而排在 BM25 第 32 名之外；
+    //    纯语义分 0.65*0.28=0.182 低于 0.22，经完整语料 BM25F 补算后应被救回
+    const target = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '运维日常备忘',
+        content: `${filler} 近期复盘了星云网关超时排查与连接池参数。`,
+      }),
+    )
+    // 2. 无词面重合对照组：同样语义分 0.28，但无任何词面命中，仍应低于 0.22 门槛
+    const control = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '无关日常随笔',
+        content: `${filler} 仅记录厨房咖啡豆烘焙温度。`,
+      }),
+    )
+    // 3. 强场景弱语义静音反例：语义 0.20（0.65*0.20=0.13 < RELEVANCE_FLOOR 0.15），长文档仅弱命中 1 词
+    //    在 work+nebulapay（+0.25 强场景加分）焦点下，补算使 baseScore 跨过 0.15（~0.16），但正向场景加分必须被封禁
+    const advFiller = Array.from({ length: 320 }, (_, i) => `tok${i.toString(36)}alpha`).join(' ')
+    const adversarial = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '项目普通说明',
+        content: `${advFiller} 偶尔做过一次排查。`,
+        realms: ['work'],
+        projects: ['nebulapay'],
+      }),
+    )
+
+    const unitVec = (cos: number) => {
+      const v = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+      v[0] = cos
+      v[1] = Math.sqrt(Math.max(0, 1 - cos * cos))
+      return v
+    }
+
+    await database.db.insert(entryEmbeddings).values([
+      ...decoyIds.map((id) => ({
+        entryId: id,
+        model: 'backfill-fts-model',
+        contentHash: `hash-${id}`,
+        embedding: orthoVec,
+      })),
+      {
+        entryId: target.entry.id,
+        model: 'backfill-fts-model',
+        contentHash: 'hash-target',
+        embedding: unitVec(0.28),
+      },
+      {
+        entryId: control.entry.id,
+        model: 'backfill-fts-model',
+        contentHash: 'hash-control',
+        embedding: unitVec(0.28),
+      },
+      {
+        entryId: adversarial.entry.id,
+        model: 'backfill-fts-model',
+        contentHash: 'hash-adv',
+        embedding: unitVec(0.2),
+      },
+    ])
+
+    try {
+      let diag: RecallStageDiagnostics | null = null
+      const hits = await recallEntries(database.db, masterKey, consoleScope, '星云网关超时排查', {
+        focus: { envs: [], realms: ['work'], projects: ['nebulapay'], runtimes: [] },
+        includeLinks: false,
+        limit: 40,
+        minScore: 0.22,
+        onDiagnose: (d) => {
+          diag = d
+        },
+      })
+
+      expect(diag).not.toBeNull()
+      expect(diag!.bm25HitCount).toBe(32)
+      expect(diag!.bm25Truncated).toBe(true)
+      expect(diag!.vecOnlyBackfillCount).toBeGreaterThanOrEqual(2)
+
+      const targetHit = hits.find((c) => c.shortId === target.entry.shortId)
+      const controlHit = hits.find((c) => c.shortId === control.entry.shortId)
+      const advHit = hits.find((c) => c.shortId === adversarial.entry.shortId)
+
+      expect(targetHit).toBeDefined()
+      expect(targetHit!.via).toEqual(['semantic'])
+      expect(targetHit!.score).toBeGreaterThan(0.28)
+      expect(controlHit).toBeUndefined()
+      expect(advHit).toBeUndefined()
+
+      const targetDiag = diag!.candidates.find((c) => c.shortId === target.entry.shortId)
+      const advDiag = diag!.candidates.find((c) => c.shortId === adversarial.entry.shortId)
+      expect(targetDiag).toMatchObject({
+        bm25Rank: null,
+        backfilledFulltext: true,
+        outcome: 'included_direct',
+      })
+      expect(targetDiag!.vectorRank).not.toBeNull()
+      expect(targetDiag!.fulltextScore).toBeGreaterThan(0.25)
+
+      expect(advDiag).toMatchObject({
+        bm25Rank: null,
+        backfilledFulltext: true,
+        sceneBoostBlocked: true,
+        sceneDelta: 0,
+        outcome: 'excluded_below_min_score',
+      })
+      expect(advDiag!.baseScore).toBeGreaterThanOrEqual(0.15)
+      expect(advDiag!.finalScore).toBeLessThan(0.22)
     } finally {
       fakeAi.setEmbedHandler(deterministicVector)
     }
