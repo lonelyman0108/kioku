@@ -11,7 +11,7 @@ import {
   type ReorganizeSuggestionsRequest,
   type ReorganizeSuggestionsResponse,
 } from '@kioku/contracts'
-import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import { withTx, type Db, type Tx } from '../db/client'
@@ -19,7 +19,7 @@ import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
-import { clearManualCheckedEpisodeVersions } from '../memory/suggestionLocking'
+import { clearManualCheckedEpisodeVersions, uuidArraySql } from '../memory/suggestionLocking'
 import { isModelSlotEnabled } from '../models/store'
 import { clipChars } from '../recall/recall'
 import type { ParsedDreamProposal } from './dreamPrompt'
@@ -27,7 +27,7 @@ import type { ParsedDreamProposal } from './dreamPrompt'
 type EntryRow = typeof entries.$inferSelect
 
 const MAX_MERGED_REASON_CHARS = 300
-const RECONCILE_DISC_RE = /^reconcile:(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
+const VERSIONED_SOURCE_DISC_RE = /^(?:reconcile|from):(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
 const FROM_DISC_RE = /^from:(m-[2-9a-hjkmnp-tv-z]{6,8})$/
 const SUPERSEDE_VERSION_SCAN_SPAN = 50
 const REORGANIZE_STANDARD_TARGET_LIMIT = 120
@@ -194,14 +194,17 @@ function matchesSameSourceUpdate(
   if (!incomingDiscriminator) return matches()
   if (matches(incomingDiscriminator)) return true
 
-  const reconcileMatch = RECONCILE_DISC_RE.exec(incomingDiscriminator)
-  if (reconcileMatch) {
-    const sourceSid = reconcileMatch[1]!
-    const sourceVer = Number(reconcileMatch[2]!)
+  const versionedMatch = VERSIONED_SOURCE_DISC_RE.exec(incomingDiscriminator)
+  if (versionedMatch) {
+    const sourceSid = versionedMatch[1]!
+    const sourceVer = Number(versionedMatch[2]!)
     if (matches(`from:${sourceSid}`)) return true
     const minVer = Math.max(1, sourceVer - SUPERSEDE_VERSION_SCAN_SPAN)
     for (let v = sourceVer + 5; v >= minVer; v--) {
-      if (v !== sourceVer && matches(`reconcile:${sourceSid}:v${v}`)) return true
+      const recDisc = `reconcile:${sourceSid}:v${v}`
+      const fromDisc = `from:${sourceSid}:v${v}`
+      if (recDisc !== incomingDiscriminator && matches(recDisc)) return true
+      if (fromDisc !== incomingDiscriminator && matches(fromDisc)) return true
     }
     return false
   }
@@ -210,7 +213,7 @@ function matchesSameSourceUpdate(
   if (fromMatch) {
     const sourceSid = fromMatch[1]!
     for (let v = 1; v <= SUPERSEDE_VERSION_SCAN_SPAN; v++) {
-      if (matches(`reconcile:${sourceSid}:v${v}`)) return true
+      if (matches(`reconcile:${sourceSid}:v${v}`) || matches(`from:${sourceSid}:v${v}`)) return true
     }
   }
   return false
@@ -264,7 +267,7 @@ export async function prelockProposalSuggestionsInTx(
 
   const uniqueFps = [...new Set(fingerprints)]
   if (uniqueFps.length) {
-    clauses.push(inArray(dreamSuggestions.fingerprint, uniqueFps))
+    clauses.push(sql`${dreamSuggestions.fingerprint} = any(${sql.param(uniqueFps)}::text[])`)
   }
   const uniqueLinkTargets = [...new Set(singleLinkTargetIds)]
   if (uniqueLinkTargets.length) {
@@ -272,7 +275,7 @@ export async function prelockProposalSuggestionsInTx(
       and(
         eq(dreamSuggestions.kind, 'link_entries'),
         sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
-        sql`${dreamSuggestions.entryIds}[1] = any(${sql.param(uniqueLinkTargets)}::uuid[])`,
+        sql`${dreamSuggestions.entryIds}[1] = any(${uuidArraySql(uniqueLinkTargets)})`,
       )!,
     )
   }
@@ -305,7 +308,17 @@ export async function insertDreamProposalInLockedTx(
         (row.validTo !== null && row.validTo <= now) ||
         row.version !== concreteVersions[idx]
       )
-    })
+    }) ||
+    (prop.sourceRefs?.some((src) => {
+      const row = lockedById.get(src.id)
+      return (
+        !row ||
+        row.deletedAt !== null ||
+        (row.validTo !== null && row.validTo <= now) ||
+        row.version !== src.version
+      )
+    }) ??
+      false)
   ) {
     return null
   }
@@ -592,7 +605,9 @@ export async function insertDreamProposal(
   const concreteVersions = versions as number[]
 
   return withTx(db, async (tx, now) => {
-    const uniqueEntryIds = [...new Set(prop.entryIds)].sort()
+    const uniqueEntryIds = [
+      ...new Set([...prop.entryIds, ...(prop.sourceRefs?.map((s) => s.id) ?? [])]),
+    ].sort()
     const lockedEntries = await tx
       .select({
         id: entries.id,
@@ -604,7 +619,7 @@ export async function insertDreamProposal(
         validTo: entries.validTo,
       })
       .from(entries)
-      .where(inArray(entries.id, uniqueEntryIds))
+      .where(sql`${entries.id} = any(${uuidArraySql(uniqueEntryIds)})`)
       .orderBy(asc(entries.id))
       .for('update')
     const lockedById = new Map(lockedEntries.map((r) => [r.id, r]))
@@ -742,7 +757,9 @@ export async function reorganizePendingSuggestions(
     throw new MemoryError(400, t(locale, 'agent.dream.jobsDisabled'))
   }
 
-  const requestedIds = input.suggestionIds ? [...new Set(input.suggestionIds)] : null
+  const requestedIds = input.suggestionIds
+    ? [...new Set(input.suggestionIds.map((id) => id.toLowerCase()))]
+    : null
 
   const txResult = await withTx(deps.db, async (tx, now) => {
     const initialSuggestions = await tx
@@ -754,7 +771,10 @@ export async function reorganizePendingSuggestions(
       .from(dreamSuggestions)
       .where(
         requestedIds
-          ? and(eq(dreamSuggestions.status, 'pending'), inArray(dreamSuggestions.id, requestedIds))
+          ? and(
+              eq(dreamSuggestions.status, 'pending'),
+              sql`${dreamSuggestions.id} = any(${uuidArraySql(requestedIds)})`,
+            )
           : eq(dreamSuggestions.status, 'pending'),
       )
 
@@ -768,9 +788,9 @@ export async function reorganizePendingSuggestions(
       }
     }
 
-    // 严格遵守全局无环锁序：先按 entries.id ASC 锁活跃源条目，再按 dream_suggestions.id ASC 锁待确认建议
+    // 严格遵守全局无环锁序：先按 entries.id ASC 锁齐全部存在的关联词条（含已过期或软删行），再按 dream_suggestions.id ASC 锁待确认建议
     const sortedEntryIds = [...new Set(initialSuggestions.flatMap((row) => row.entryIds))].sort()
-    const lockedActiveEntries = sortedEntryIds.length
+    const lockedEntries = sortedEntryIds.length
       ? await tx
           .select({
             id: entries.id,
@@ -778,16 +798,20 @@ export async function reorganizePendingSuggestions(
             kind: entries.kind,
             version: entries.version,
             dreamCheckedVersion: entries.dreamCheckedVersion,
+            deletedAt: entries.deletedAt,
+            validTo: entries.validTo,
           })
           .from(entries)
-          .where(
-            and(inArray(entries.id, sortedEntryIds), isNull(entries.deletedAt), stillValidSql(now)),
-          )
+          .where(sql`${entries.id} = any(${uuidArraySql(sortedEntryIds)})`)
           .orderBy(asc(entries.id))
           .for('update')
       : []
 
-    const activeById = new Map(lockedActiveEntries.map((row) => [row.id, row]))
+    const activeById = new Map(
+      lockedEntries
+        .filter((row) => row.deletedAt === null && (row.validTo === null || row.validTo > now))
+        .map((row) => [row.id, row]),
+    )
     const candidateSuggestionIds = initialSuggestions.map((row) => row.id).sort()
     const lockedSuggestions = await tx
       .select({
@@ -798,7 +822,7 @@ export async function reorganizePendingSuggestions(
       .from(dreamSuggestions)
       .where(
         and(
-          inArray(dreamSuggestions.id, candidateSuggestionIds),
+          sql`${dreamSuggestions.id} = any(${uuidArraySql(candidateSuggestionIds)})`,
           eq(dreamSuggestions.status, 'pending'),
         ),
       )
@@ -815,7 +839,7 @@ export async function reorganizePendingSuggestions(
       }
     }
 
-    const standardEntries = new Map<string, (typeof lockedActiveEntries)[number]>()
+    const standardEntries = new Map<string, (typeof lockedEntries)[number]>()
     const tidyShortSet = new Set<string>()
     const crossShortSet = new Set<string>()
 
@@ -841,7 +865,12 @@ export async function reorganizePendingSuggestions(
     const lockedIds = lockedSuggestions.map((row) => row.id)
     const deletedRows = await tx
       .delete(dreamSuggestions)
-      .where(and(inArray(dreamSuggestions.id, lockedIds), eq(dreamSuggestions.status, 'pending')))
+      .where(
+        and(
+          sql`${dreamSuggestions.id} = any(${uuidArraySql(lockedIds)})`,
+          eq(dreamSuggestions.status, 'pending'),
+        ),
+      )
       .returning({ id: dreamSuggestions.id })
 
     // 对 standard 组已审源条目回退水位，确保即使入队受限或中途取消仍留在增量待整理池中
@@ -857,7 +886,7 @@ export async function reorganizePendingSuggestions(
         .set({ dreamCheckedVersion: sql`greatest(0, ${entries.version} - 1)` })
         .where(
           and(
-            inArray(entries.id, rewindIds),
+            sql`${entries.id} = any(${uuidArraySql(rewindIds)})`,
             sql`${entries.dreamCheckedVersion} >= ${entries.version}`,
           ),
         )

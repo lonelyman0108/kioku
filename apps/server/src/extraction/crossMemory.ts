@@ -52,7 +52,11 @@ import {
   toPromptItem,
   type DreamExecutionResult,
 } from './dream'
-import { commitDreamBatchProposalsAndWatermarks, filterHabitCrossProposals } from './dreamBatch'
+import {
+  commitDreamBatchProposalsAndWatermarks,
+  filterHabitCrossProposals,
+  normalizeEpisodeCrossProposals,
+} from './dreamBatch'
 import {
   buildBootAuditMessages,
   buildClusterAuditMessages,
@@ -1890,6 +1894,7 @@ export async function runCrossMemoryFunnel(
                       newText: patchResult.patch.newText,
                     },
                     actionDiscriminator: task.actionDiscriminator,
+                    sourceRefs: [{ id: task.seed.id, version: task.seed.version }],
                     reason: patchResult.patch.reason,
                   }
                   const id = await insertDreamProposal(db, proposal, byId, {
@@ -2081,29 +2086,24 @@ export async function runCrossMemoryFunnel(
                 task.realms,
                 task.clusterDiscriminator,
                 HABIT_MIN_DISTINCT_SESSIONS,
+                task.episodes,
               )
-            : evaluated.proposals
-        for (const normalizedProp of batchProposals) {
-          if (
-            normalizedProp.kind === 'link_entries' &&
-            normalizedProp.entryIds.length === 1 &&
-            normalizedProp.proposedLinks?.length
-          ) {
-            markLinkTargetsCovered(
-              normalizedProp.entryIds[0]!,
-              normalizedProp.proposedLinks.map((l) => l.targetShortId),
-            )
-          }
-        }
-        const { insertedIds: batchInserted } = await commitDreamBatchProposalsAndWatermarks(db, {
-          watermarkRows: task.kind === 'episode' ? [task.episode] : [],
-          proposals: batchProposals,
-          rowById: byId,
-          forceRegenerate: appliedOnly,
-          blockAllWatermarkEpisodesOnDrop: task.kind === 'episode',
-        })
+            : task.kind === 'episode'
+              ? normalizeEpisodeCrossProposals(evaluated.proposals, task.episode)
+              : evaluated.proposals
+        const { insertedIds: batchInserted, committedLinks } =
+          await commitDreamBatchProposalsAndWatermarks(db, {
+            watermarkRows: task.kind === 'episode' ? [task.episode] : [],
+            proposals: batchProposals,
+            rowById: byId,
+            forceRegenerate: appliedOnly,
+            blockAllWatermarkEpisodesOnDrop: task.kind === 'episode',
+          })
         insertedIds.push(...batchInserted)
         suggested += batchInserted.length
+        for (const item of committedLinks) {
+          markLinkTargetsCovered(item.entryId, item.targetShortIds)
+        }
         succeededTasks++
       }
     } catch (err) {

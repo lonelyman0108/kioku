@@ -1,10 +1,20 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { connect, type Database, type Db } from '../../db/client'
 import { dreamSuggestions, entries, entryLinks, settings } from '../../db/schema'
-import { commitDreamBatchProposalsAndWatermarks } from '../../extraction/dreamBatch'
-import type { ParsedDreamProposal } from '../../extraction/dreamPrompt'
+import {
+  commitDreamBatchProposalsAndWatermarks,
+  filterHabitCrossProposals,
+  toPromptItem,
+} from '../../extraction/dreamBatch'
+import {
+  evaluateDreamResponse,
+  type DreamPromptItem,
+  type ParsedDreamProposal,
+} from '../../extraction/dreamPrompt'
+import { recordRecallAttribution } from '../../extraction/recallAttribution'
 import {
   insertDreamProposal,
   loadExistingCrossSuggestions,
@@ -22,20 +32,30 @@ import {
   testMasterKey,
 } from '../../testing/db'
 import { markEpisodeDreamCheckedInDb } from '../entryViews'
+import { applyHygieneSweep } from '../hygieneSweep'
 import { permanentDeleteEntry } from '../permanentDelete'
 import { EntryService } from '../service'
 import {
   EPISODE_MANUAL_CHECKED_SETTING_KEY,
+  getLockSetDriftRetryCountForTest,
   loadManualCheckedEpisodeVersions,
+  resetLockSetDriftRetryCountForTest,
+  uuidArraySql,
 } from '../suggestionLocking'
 
 const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+async function getBackendPid(db: Db): Promise<number> {
+  const [row] = await db.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)
+  return row!.pid
+}
 
 async function holdEntryLock(
   barrierDb: Db,
   entryId: string,
 ): Promise<{ holderPid: number; release: () => Promise<void> }> {
   let releaseFn!: () => void
+  let released = false
   const releasePromise = new Promise<void>((resolve) => {
     releaseFn = resolve
   })
@@ -53,22 +73,24 @@ async function holdEntryLock(
   return {
     holderPid,
     release: async () => {
+      if (released) return
+      released = true
       releaseFn()
       await txPromise
     },
   }
 }
 
-async function waitForBlockedWaiters(
+async function waitForBlockedPids(
   observerDb: Db,
   holderPid: number,
-  expectedCount: number,
+  expectedPids: readonly number[],
   timeoutMs = 5_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    // PostgreSQL 多个事务等待同一行锁时，第二个及后续等待者会排队在首个等待者的 tuple 锁之后，须沿 pg_blocking_pids 传递统计
-    const [row] = await observerDb.execute<{ cnt: number }>(sql`
+    // 沿 pg_blocking_pids 传递链查询阻塞中的连接，并精确核实目标业务连接 PID 全部进入锁等待
+    const rows = await observerDb.execute<{ pid: number }>(sql`
       with recursive chain(pid) as (
         select a.pid
         from pg_stat_activity a
@@ -78,12 +100,15 @@ async function waitForBlockedWaiters(
         from pg_stat_activity a
         join chain c on c.pid = any(pg_blocking_pids(a.pid))
       )
-      select count(distinct pid)::int as cnt from chain
+      select distinct pid from chain
     `)
-    if ((row?.cnt ?? 0) >= expectedCount) return
+    const blocked = new Set([...rows].map((r) => r.pid))
+    if (expectedPids.every((pid) => blocked.has(pid))) return
     await new Promise((resolve) => setTimeout(resolve, 15))
   }
-  throw new Error(`Timed out waiting for ${expectedCount} waiter(s) on PID ${holderPid}`)
+  throw new Error(
+    `Timed out waiting for PIDs [${expectedPids.join(', ')}] blocked behind PID ${holderPid}`,
+  )
 }
 
 function makeDistillProposal(
@@ -120,6 +145,8 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
   let connB: Database
   let barrierConn: Database
   let observerConn: Database
+  let pidA: number
+  let pidB: number
 
   beforeAll(async () => {
     database = await openTestDatabase()
@@ -127,10 +154,13 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     connB = connect(testDatabaseUrl!, { max: 1 })
     barrierConn = connect(testDatabaseUrl!, { max: 1 })
     observerConn = connect(testDatabaseUrl!, { max: 1 })
+    pidA = await getBackendPid(connA.db)
+    pidB = await getBackendPid(connB.db)
   })
 
   beforeEach(async () => {
     await resetDatabase(database)
+    resetLockSetDriftRetryCountForTest()
   })
 
   afterAll(async () => {
@@ -172,12 +202,13 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     idx: number,
     overrides: { sessionId?: string; deviceKey?: string; projectSlug?: string } = {},
   ) {
-    return svc.writeEpisode({
+    const sessionId = overrides.sessionId ?? `sess-${idx}`
+    const view = await svc.writeEpisode({
       title: `会话摘要 ${idx}`,
       content: `第 ${idx} 次调试记录：统一执行 pnpm test。`,
       deviceKey: overrides.deviceKey ?? 'dev-mac',
       projectSlug: overrides.projectSlug ?? 'kioku',
-      sessionId: overrides.sessionId ?? `sess-${idx}`,
+      sessionId,
       envs: ['mac'],
       realms: ['work'],
       projects: ['kioku'],
@@ -185,6 +216,7 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       directives: ['始终运行 pnpm test'],
       ttlDays: 14,
     })
+    return { ...view, sessionId }
   }
 
   it('应用多源提炼建议时物理删除含存活成员的重叠建议、回退存活摘要水位且不误抑制跨记忆重审，单源失效仍标 rejected', async () => {
@@ -408,28 +440,33 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
         rowById,
       )
 
-      // 屏障连接先锁住双方共同待锁的最小 UUID 词条，迫使两条业务事务均先完成无锁预读并在 entries.id ASC 加锁点齐步阻塞
+      // 屏障连接先锁住双方共同待锁的最小 UUID 词条，核实两条业务连接精确 PID 齐步阻塞在 entries.id ASC 加锁点
       const firstCommonId = variant === 'rolling_high_uuid' ? mid.id : low.id
       const barrier = await holdEntryLock(barrierConn.db, firstCommonId)
-      const applyPromise = svcA.applySuggestion(s1Id!)
-      const rollingPromise = commitRollingEpisodeUpdate(connB.db, {
-        anchorId: rollingTarget.id,
-        expectedVersion: 1,
-        deviceKey: 'dev-mac',
-        projectSlug: 'kioku',
-        sessionId: `${variant}-${variant === 'rolling_high_uuid' ? '3' : '1'}`,
-        realms: ['work'],
-        envs: ['mac'],
-        title: `滚动更新后的摘要 ${variant}`,
-        content: '补充新轮次内容后的摘要正文。',
-        facts: ['新增事实'],
-        directives: ['始终运行 pnpm test'],
-        turnHashes: ['h-new-1'],
-        consumeTurnBufferIds: [],
-      })
+      let applyPromise!: ReturnType<EntryService['applySuggestion']>
+      let rollingPromise!: ReturnType<typeof commitRollingEpisodeUpdate>
+      try {
+        applyPromise = svcA.applySuggestion(s1Id!)
+        rollingPromise = commitRollingEpisodeUpdate(connB.db, {
+          anchorId: rollingTarget.id,
+          expectedVersion: 1,
+          deviceKey: 'dev-mac',
+          projectSlug: 'kioku',
+          sessionId: rollingTarget.sessionId,
+          realms: ['work'],
+          envs: ['mac'],
+          title: `滚动更新后的摘要 ${variant}`,
+          content: '补充新轮次内容后的摘要正文。',
+          facts: ['新增事实'],
+          directives: ['始终运行 pnpm test'],
+          turnHashes: ['h-new-1'],
+          consumeTurnBufferIds: [],
+        })
 
-      await waitForBlockedWaiters(observerConn.db, barrier.holderPid, 2)
-      await barrier.release()
+        await waitForBlockedPids(observerConn.db, barrier.holderPid, [pidA, pidB])
+      } finally {
+        await barrier.release()
+      }
 
       const [applyRes, rollingRes] = await Promise.all([applyPromise, rollingPromise])
       expect(applyRes.outcome).toBe('applied')
@@ -447,7 +484,7 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     }
   })
 
-  it('预读后并发新增重叠建议触发 LockSetDriftError 自动整事务重试，严守全局锁序并回退新关联存活摘要水位', async () => {
+  it('预读后并发新增重叠建议真实触发 LockSetDriftError 整事务重试，严守全局锁序并回退新关联存活摘要水位', async () => {
     const svcSetup = makeService()
     const svcA = makeService(connA.db)
 
@@ -476,21 +513,27 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
 
     // 锁住 ep1 使 applySuggestion 预读时只能看到 [ep1, ep2]，随后在锁等待期间并发插入新重叠建议 [ep2, ep3]
     const barrier = await holdEntryLock(barrierConn.db, ep1.id)
-    const applyPromise = svcA.applySuggestion(s1Id!)
-    await waitForBlockedWaiters(observerConn.db, barrier.holderPid, 1)
+    let applyPromise!: ReturnType<EntryService['applySuggestion']>
+    let sNewId!: string | null
+    try {
+      applyPromise = svcA.applySuggestion(s1Id!)
+      await waitForBlockedPids(observerConn.db, barrier.holderPid, [pidA])
 
-    const sNewId = await insertDreamProposal(
-      connB.db,
-      makeDistillProposal([ep2.id, ep3.id], { proposedTitle: '并发晚到的重叠建议' }),
-      rowById,
-    )
-    expect(sNewId).toBeTruthy()
+      sNewId = await insertDreamProposal(
+        connB.db,
+        makeDistillProposal([ep2.id, ep3.id], { proposedTitle: '并发晚到的重叠建议' }),
+        rowById,
+      )
+      expect(sNewId).toBeTruthy()
+    } finally {
+      await barrier.release()
+    }
 
-    await barrier.release()
     const applyRes = await applyPromise
     expect(applyRes.outcome).toBe('applied')
+    expect(getLockSetDriftRetryCountForTest()).toBeGreaterThanOrEqual(1)
 
-    // 重试后的事务已将 ep3 纳入 entries.id ASC 预锁，物理删除 S_new 并回退 ep3 水位至 0
+    // 重试后的事务已将 ep3 纳入 entries.id ASC 预锁，物理删除新建议并回退 ep3 水位至 0
     const [sNewAfter] = await database.db
       .select()
       .from(dreamSuggestions)
@@ -633,7 +676,7 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     expect(await readWatermark(delB2.id)).toMatchObject({ version: 1, dreamCheckedVersion: 0 })
   })
 
-  it('commitDreamBatchProposalsAndWatermarks 在并发删除、目标漂移与同版本水位回退下原子保护不误推进水位', async () => {
+  it('commitDreamBatchProposalsAndWatermarks 在并发删除、目标漂移、同版本回退及双顺序交错下原子保护水位', async () => {
     const svc = makeService()
     const ep1 = await writeSignalEpisode(svc, 50)
     const ep2 = await writeSignalEpisode(svc, 51)
@@ -688,7 +731,8 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
           proposedRuntimes: null,
           proposedLinks: null,
           proposedBootMode: null,
-          actionDiscriminator: `from:${ep3.shortId}`,
+          actionDiscriminator: `from:${ep3.shortId}:v${1}`,
+          sourceRefs: [{ id: ep3.id, version: 1 }],
           reason: '补充摘要新事实',
         },
       ],
@@ -716,56 +760,127 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     expect(resC.advancedCount).toBe(0)
     expect(await readWatermark(ep3.id)).toMatchObject({ version: 2, dreamCheckedVersion: 0 })
 
-    // 场景 D：双连接原子交错——批次提交 [epA, epB] 建议与水位推进后，排队中的 applySuggestion([epX, epA]) 必定观测到完整结果并回退 epB
-    const epX = await writeSignalEpisode(svc, 60)
-    const epA = await writeSignalEpisode(svc, 61)
-    const epB = await writeSignalEpisode(svc, 62)
+    // 场景四之一（先 commit 后 apply）：锁住最小 UUID epX 让 apply 阻塞，期间 commit 先完成 [epA, epB] 建议与水位推进，释放后 apply 触发漂移重试并回退 epB
+    const d1Eps = [
+      await writeSignalEpisode(svc, 60),
+      await writeSignalEpisode(svc, 61),
+      await writeSignalEpisode(svc, 62),
+    ].sort((a, b) => a.id.localeCompare(b.id))
+    const [epX, epA, epB] = d1Eps as [
+      (typeof d1Eps)[number],
+      (typeof d1Eps)[number],
+      (typeof d1Eps)[number],
+    ]
     await setChecked([epX.id], 1)
     const sXId = await insertDreamProposal(
       database.db,
-      makeDistillProposal([epX.id, epA.id], { proposedTitle: '先行采纳提炼' }),
+      makeDistillProposal([epX.id, epA.id], { proposedTitle: '先行采纳提炼-先提交' }),
       new Map([
         [epX.id, { id: epX.id, version: 1 }],
         [epA.id, { id: epA.id, version: 1 }],
       ]),
     )
-    const barrier = await holdEntryLock(barrierConn.db, epA.id)
+    resetLockSetDriftRetryCountForTest()
+    const barrierD1 = await holdEntryLock(barrierConn.db, epX.id)
+    let applyPromiseD1!: ReturnType<EntryService['applySuggestion']>
+    let commitResD1!: Awaited<ReturnType<typeof commitDreamBatchProposalsAndWatermarks>>
+    try {
+      applyPromiseD1 = makeService(connB.db).applySuggestion(sXId!)
+      await waitForBlockedPids(observerConn.db, barrierD1.holderPid, [pidB])
 
-    const commitPromise = commitDreamBatchProposalsAndWatermarks(connA.db, {
-      watermarkRows: [
-        { id: epA.id, shortId: epA.shortId, kind: 'episode', version: 1, dreamCheckedVersion: 0 },
-        { id: epB.id, shortId: epB.shortId, kind: 'episode', version: 1, dreamCheckedVersion: 0 },
-      ],
-      proposals: [makeDistillProposal([epA.id, epB.id], { proposedTitle: '并发批次提炼' })],
-      rowById: new Map([
-        [epA.id, { id: epA.id, version: 1 }],
-        [epB.id, { id: epB.id, version: 1 }],
-      ]),
-    })
-    const applySvcB = makeService(connB.db)
-    const applyPromise = applySvcB.applySuggestion(sXId!)
-
-    await waitForBlockedWaiters(observerConn.db, barrier.holderPid, 2)
-    await barrier.release()
-
-    const [commitRes, applyRes] = await Promise.all([commitPromise, applyPromise])
-    expect(applyRes.outcome).toBe('applied')
-    // 无论两者谁先拿到锁，最终都不得出现「重叠建议消失但 epB 水位卡在 1」的漏检状态
-    const remainingPending = await database.db
-      .select({ id: dreamSuggestions.id })
-      .from(dreamSuggestions)
-      .where(
-        and(
-          eq(dreamSuggestions.status, 'pending'),
-          sql`${epA.id}::uuid = any(${dreamSuggestions.entryIds})`,
+      commitResD1 = await commitDreamBatchProposalsAndWatermarks(connA.db, {
+        watermarkRows: [
+          { id: epA.id, shortId: epA.shortId, kind: 'episode', version: 1, dreamCheckedVersion: 0 },
+          { id: epB.id, shortId: epB.shortId, kind: 'episode', version: 1, dreamCheckedVersion: 0 },
+        ],
+        proposals: [makeDistillProposal([epA.id, epB.id], { proposedTitle: '先落库批次提炼' })],
+        rowById: new Map([
+          [epA.id, { id: epA.id, version: 1 }],
+          [epB.id, { id: epB.id, version: 1 }],
+        ]),
+      })
+      expect(commitResD1.insertedIds).toHaveLength(1)
+      expect(commitResD1.advancedCount).toBe(2)
+      expect(await readWatermark(epB.id)).toMatchObject({ version: 1, dreamCheckedVersion: 1 })
+    } finally {
+      await barrierD1.release()
+    }
+    const applyResD1 = await applyPromiseD1
+    expect(applyResD1.outcome).toBe('applied')
+    expect(getLockSetDriftRetryCountForTest()).toBeGreaterThanOrEqual(1)
+    expect(
+      await database.db
+        .select({ id: dreamSuggestions.id })
+        .from(dreamSuggestions)
+        .where(
+          and(
+            eq(dreamSuggestions.status, 'pending'),
+            sql`${epA.id}::uuid = any(${dreamSuggestions.entryIds})`,
+          ),
         ),
-      )
-    expect(remainingPending).toHaveLength(0)
-    expect(commitRes.insertedIds.length <= 1).toBe(true)
+    ).toHaveLength(0)
     expect(await readWatermark(epB.id)).toMatchObject({ version: 1, dreamCheckedVersion: 0 })
+
+    // 场景四之二（先 apply 后 commit）：锁住最小 UUID epB2 让 commit 阻塞，期间 apply 先软删 epA2，释放后 commit 放弃写入并阻止 epB2 推进
+    const d2Eps = [
+      await writeSignalEpisode(svc, 63),
+      await writeSignalEpisode(svc, 64),
+      await writeSignalEpisode(svc, 65),
+    ].sort((a, b) => a.id.localeCompare(b.id))
+    const [epB2, epX2, epA2] = d2Eps as [
+      (typeof d2Eps)[number],
+      (typeof d2Eps)[number],
+      (typeof d2Eps)[number],
+    ]
+    await setChecked([epX2.id], 1)
+    const sX2Id = await insertDreamProposal(
+      database.db,
+      makeDistillProposal([epX2.id, epA2.id], { proposedTitle: '先行采纳提炼-先应用' }),
+      new Map([
+        [epX2.id, { id: epX2.id, version: 1 }],
+        [epA2.id, { id: epA2.id, version: 1 }],
+      ]),
+    )
+    const barrierD2 = await holdEntryLock(barrierConn.db, epB2.id)
+    let commitPromiseD2!: ReturnType<typeof commitDreamBatchProposalsAndWatermarks>
+    try {
+      commitPromiseD2 = commitDreamBatchProposalsAndWatermarks(connA.db, {
+        watermarkRows: [
+          {
+            id: epA2.id,
+            shortId: epA2.shortId,
+            kind: 'episode',
+            version: 1,
+            dreamCheckedVersion: 0,
+          },
+          {
+            id: epB2.id,
+            shortId: epB2.shortId,
+            kind: 'episode',
+            version: 1,
+            dreamCheckedVersion: 0,
+          },
+        ],
+        proposals: [makeDistillProposal([epA2.id, epB2.id], { proposedTitle: '后落库批次提炼' })],
+        rowById: new Map([
+          [epA2.id, { id: epA2.id, version: 1 }],
+          [epB2.id, { id: epB2.id, version: 1 }],
+        ]),
+      })
+      await waitForBlockedPids(observerConn.db, barrierD2.holderPid, [pidA])
+
+      const applyResD2 = await makeService(connB.db).applySuggestion(sX2Id!)
+      expect(applyResD2.outcome).toBe('applied')
+    } finally {
+      await barrierD2.release()
+    }
+    const commitResD2 = await commitPromiseD2
+    expect(commitResD2.insertedIds).toHaveLength(0)
+    expect(commitResD2.advancedCount).toBe(0)
+    expect(await readWatermark(epB2.id)).toMatchObject({ version: 1, dreamCheckedVersion: 0 })
   })
 
-  it('merge_duplicates 预锁反链源并支持并发新增反链触发漂移重试，避免反链重定向倒置锁序死锁', async () => {
+  it('merge_duplicates 预锁反链源并真实触发漂移重试，避免反链重定向倒置锁序死锁', async () => {
     const svc = makeService()
     const svcA = makeService(connA.db)
 
@@ -813,18 +928,22 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
 
     // 先锁住 keepEntry，使 merge_duplicates 预读反链时 refEntry 尚未指向 dropEntry；锁等待期间并发写入指向 dropEntry 的反链
     const barrier = await holdEntryLock(barrierConn.db, keepEntry.id)
-    const mergePromise = svcA.applySuggestion(mergeSugId!)
-    await waitForBlockedWaiters(observerConn.db, barrier.holderPid, 1)
+    let mergePromise!: ReturnType<EntryService['applySuggestion']>
+    try {
+      mergePromise = svcA.applySuggestion(mergeSugId!)
+      await waitForBlockedPids(observerConn.db, barrier.holderPid, [pidA])
 
-    const svcB = makeService(connB.db)
-    await svcB.update(consoleScope, refEntry.shortId, {
-      content: `请先阅读 [[${dropEntry.shortId}]] 再操作。`,
-    })
+      await makeService(connB.db).update(consoleScope, refEntry.shortId, {
+        content: `请先阅读 [[${dropEntry.shortId}]] 再操作。`,
+      })
+    } finally {
+      await barrier.release()
+    }
 
-    await barrier.release()
     const mergeRes = await mergePromise
     expect(mergeRes.outcome).toBe('applied')
     expect(mergeRes.redirectedBacklinkCount).toBe(1)
+    expect(getLockSetDriftRetryCountForTest()).toBeGreaterThanOrEqual(1)
 
     // 校验 refEntry 正文与 entry_links 均已安全重定向到 keepEntry
     const [refAfter] = await database.db
@@ -839,5 +958,545 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       .from(entryLinks)
       .where(eq(entryLinks.sourceEntryId, refEntry.id))
     expect(linksAfter.map((l) => l.targetShortId)).toEqual([keepEntry.shortId])
+  })
+
+  it('双连接同步屏障：过期词条上批量应用与重新整理严守 entries -> dream_suggestions ASC 锁序无死锁', async () => {
+    const masterKey = testMasterKey()
+    const svc = new EntryService(database.db, masterKey, null)
+    const target = (
+      await svc.create(consoleScope, entryInput({ title: '到期规则', content: '旧规则正文。' }))
+    ).entry
+    const peer = (
+      await svc.create(consoleScope, entryInput({ title: '关联规范', content: '补充说明。' }))
+    ).entry
+
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
+      baseUrl: 'https://api.example.com/v1',
+      model: 'fake-chat',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+
+    // 令 link_entries 的 UUID 严格小于 adjust_boot_mode 的 UUID，且词条在建议生成后自然过期
+    const linkSugId = '10000000-0000-4000-8000-000000000001'
+    const bootSugId = '20000000-0000-4000-8000-000000000002'
+    await database.db.insert(dreamSuggestions).values([
+      {
+        id: linkSugId,
+        kind: 'link_entries',
+        entryIds: [target.id],
+        entryVersions: [1],
+        proposedLinks: [{ targetShortId: peer.shortId, relation: 'related', reason: '关联' }],
+        reason: '补全双链',
+        fingerprint: 'fp-batch-reorg-link',
+        status: 'pending',
+      },
+      {
+        id: bootSugId,
+        kind: 'adjust_boot_mode',
+        entryIds: [target.id],
+        entryVersions: [1],
+        proposedBootMode: 'index',
+        reason: '调整启动方式',
+        fingerprint: 'fp-batch-reorg-boot',
+        status: 'pending',
+      },
+    ])
+    await database.db
+      .update(entries)
+      .set({ validTo: sql`now() - interval '1 hour'` })
+      .where(eq(entries.id, target.id))
+
+    const fakeJobs = {
+      enqueueDream: async () => ({ status: 'queued' as const, jobId: 'job-reorg', position: 1 }),
+    } as unknown as Jobs
+
+    // 两条事务均必须先在过期词条 target.id 上排队，再按 dream_suggestions.id ASC 锁齐两条建议
+    const barrier = await holdEntryLock(barrierConn.db, target.id)
+    let batchPromise!: ReturnType<EntryService['applySuggestionsBatch']>
+    let reorgPromise!: ReturnType<typeof reorganizePendingSuggestions>
+    try {
+      batchPromise = makeService(connA.db).applySuggestionsBatch({
+        items: [{ id: bootSugId }, { id: linkSugId }],
+      })
+      reorgPromise = reorganizePendingSuggestions(
+        { db: connB.db, jobs: fakeJobs },
+        { suggestionIds: [linkSugId, bootSugId] },
+      )
+      await waitForBlockedPids(observerConn.db, barrier.holderPid, [pidA, pidB])
+    } finally {
+      await barrier.release()
+    }
+
+    const [batchRes, reorgRes] = await Promise.all([batchPromise, reorgPromise])
+    expect(batchRes.results).toHaveLength(2)
+    expect(reorgRes.deletedCount >= 0).toBe(true)
+  })
+
+  it('双连接同步屏障：结构清理、召回归因与批次提交统一按 entries.id ASC 加锁，shortId 倒序无死锁', async () => {
+    const svc = makeService()
+    const created = [
+      (
+        await svc.create(
+          consoleScope,
+          entryInput({ title: '重复标题甲', content: '# 重复标题甲\n\n正文甲。' }),
+        )
+      ).entry,
+      (
+        await svc.create(
+          consoleScope,
+          entryInput({ title: '重复标题乙', content: '# 重复标题乙\n\n正文乙。' }),
+        )
+      ).entry,
+    ].sort((a, b) => a.id.localeCompare(b.id))
+    const [lowUuid, highUuid] = created as [(typeof created)[number], (typeof created)[number]]
+
+    // 刻意令 lowUuid.shortId > highUuid.shortId，构造与 shortId 排序相反的 UUID 序
+    await database.db.update(entries).set({ shortId: 'm-zzz234' }).where(eq(entries.id, lowUuid.id))
+    await database.db
+      .update(entries)
+      .set({ shortId: 'm-aaa234' })
+      .where(eq(entries.id, highUuid.id))
+
+    const barrier = await holdEntryLock(barrierConn.db, lowUuid.id)
+    let commitPromise!: ReturnType<typeof commitDreamBatchProposalsAndWatermarks>
+    let sweepPromise!: ReturnType<typeof applyHygieneSweep>
+    try {
+      commitPromise = commitDreamBatchProposalsAndWatermarks(connA.db, {
+        watermarkRows: [
+          {
+            id: lowUuid.id,
+            shortId: 'm-zzz234',
+            kind: 'entry',
+            version: 1,
+            dreamCheckedVersion: 0,
+          },
+          {
+            id: highUuid.id,
+            shortId: 'm-aaa234',
+            kind: 'entry',
+            version: 1,
+            dreamCheckedVersion: 0,
+          },
+        ],
+        proposals: [],
+        rowById: new Map([
+          [lowUuid.id, { id: lowUuid.id, version: 1 }],
+          [highUuid.id, { id: highUuid.id, version: 1 }],
+        ]),
+      })
+      sweepPromise = applyHygieneSweep(connB.db, null)
+      await waitForBlockedPids(observerConn.db, barrier.holderPid, [pidA, pidB])
+    } finally {
+      await barrier.release()
+    }
+
+    const [commitRes, sweepRes] = await Promise.all([commitPromise, sweepPromise])
+    expect(sweepRes.appliedShortIds).toEqual(['m-aaa234', 'm-zzz234'])
+    expect(commitRes.advancedCount >= 0).toBe(true)
+
+    // 校验 recordRecallAttribution 同样按 entries.id ASC 在 lowUuid.id 上加锁并准确累加计数
+    const attrBarrier = await holdEntryLock(barrierConn.db, lowUuid.id)
+    let attrPromise!: ReturnType<typeof recordRecallAttribution>
+    try {
+      attrPromise = recordRecallAttribution(connA.db, ['m-zzz234', 'm-aaa234'], ['m-aaa234'])
+      await waitForBlockedPids(observerConn.db, attrBarrier.holderPid, [pidA])
+    } finally {
+      await attrBarrier.release()
+    }
+    const attrRes = await attrPromise
+    expect(attrRes).toEqual({ injected: 2, used: 1 })
+  })
+
+  it('源摘要漂移拦截旧版 update、新版带版本区分符平滑替代旧建议，省略来源与 habit 簇漂移均严防误推水位', async () => {
+    const svc = makeService()
+    const targetDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '构建规范', content: '当前使用 pnpm build 构建。', realms: ['work'] }),
+      )
+    ).entry
+    const ep = await writeSignalEpisode(svc, 70, { sessionId: 'src-drift-ep' })
+
+    const loadRow = async (id: string) =>
+      (await database.db.select().from(entries).where(eq(entries.id, id)).limit(1))[0]!
+
+    // 1. 摘要首版解析出带 sourceRefs 与带版本区分符的 update；提交前摘要滚动升级到第 2 版 -> 放弃写入旧版建议
+    const epRowV1 = await loadRow(ep.id)
+    const targetRowV1 = await loadRow(targetDoc.id)
+    const catalogV1 = new Map<string, DreamPromptItem>([
+      [epRowV1.shortId, toPromptItem(epRowV1)],
+      [targetRowV1.shortId, toPromptItem(targetRowV1)],
+    ])
+    const evalV1 = evaluateDreamResponse(
+      JSON.stringify({
+        suggestions: [
+          {
+            kind: 'update',
+            target_short_ids: [targetRowV1.shortId],
+            source_short_id: epRowV1.shortId,
+            content: '旧版首轮推导的构建规范。',
+            reason: '来自摘要首版',
+          },
+        ],
+      }),
+      catalogV1,
+      { changedShortIds: new Set([epRowV1.shortId]) },
+    )
+    expect(evalV1.status).toBe('ok')
+    if (evalV1.status !== 'ok') throw new Error('expected ok')
+    expect(evalV1.proposals[0]?.actionDiscriminator).toBe(`from:${epRowV1.shortId}:v${1}`)
+    expect(evalV1.proposals[0]?.sourceRefs).toEqual([{ id: epRowV1.id, version: 1 }])
+
+    await commitRollingEpisodeUpdate(database.db, {
+      anchorId: ep.id,
+      expectedVersion: 1,
+      deviceKey: 'dev-mac',
+      projectSlug: 'kioku',
+      sessionId: ep.sessionId,
+      realms: ['work'],
+      envs: ['mac'],
+      title: '会话摘要第二版',
+      content: '补充最新构建结论第二版。',
+      facts: ['事实二'],
+      directives: ['使用 pnpm build && pnpm test'],
+      turnHashes: ['h-second'],
+      consumeTurnBufferIds: [],
+    })
+
+    const droppedStale = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epRowV1],
+      proposals: evalV1.proposals,
+      rowById: new Map([
+        [epRowV1.id, { id: epRowV1.id, version: 1 }],
+        [targetRowV1.id, { id: targetRowV1.id, version: 1 }],
+      ]),
+    })
+    expect(droppedStale.insertedIds).toHaveLength(0)
+    expect(droppedStale.advancedCount).toBe(0)
+
+    // 2. 下一轮摘要第二版正常提交内容 B，再滚动到第三版提交内容 C 应淘汰旧待确认建议而不是被重复指纹吞掉
+    const epRowV2 = await loadRow(ep.id)
+    const catalogV2 = new Map<string, DreamPromptItem>([
+      [epRowV2.shortId, toPromptItem(epRowV2)],
+      [targetRowV1.shortId, toPromptItem(targetRowV1)],
+    ])
+    const evalV2 = evaluateDreamResponse(
+      JSON.stringify({
+        suggestions: [
+          {
+            kind: 'update',
+            target_short_ids: [targetRowV1.shortId],
+            source_short_id: epRowV2.shortId,
+            content: '第二版推导的构建规范。',
+            reason: '来自摘要第二版',
+          },
+        ],
+      }),
+      catalogV2,
+      { changedShortIds: new Set([epRowV2.shortId]) },
+    )
+    if (evalV2.status !== 'ok') throw new Error('expected ok')
+    const commitV2 = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epRowV2],
+      proposals: evalV2.proposals,
+      rowById: new Map([
+        [epRowV2.id, { id: epRowV2.id, version: 2 }],
+        [targetRowV1.id, { id: targetRowV1.id, version: 1 }],
+      ]),
+    })
+    expect(commitV2.insertedIds).toHaveLength(1)
+    expect(commitV2.advancedCount).toBe(1)
+    expect(await readWatermark(ep.id)).toMatchObject({ version: 2, dreamCheckedVersion: 2 })
+
+    await commitRollingEpisodeUpdate(database.db, {
+      anchorId: ep.id,
+      expectedVersion: 2,
+      deviceKey: 'dev-mac',
+      projectSlug: 'kioku',
+      sessionId: ep.sessionId,
+      realms: ['work'],
+      envs: ['mac'],
+      title: '会话摘要第三版',
+      content: '补充最新构建结论第三版。',
+      facts: ['事实三'],
+      directives: ['使用 pnpm check'],
+      turnHashes: ['h-third'],
+      consumeTurnBufferIds: [],
+    })
+    const epRowV3 = await loadRow(ep.id)
+    const catalogV3 = new Map<string, DreamPromptItem>([
+      [epRowV3.shortId, toPromptItem(epRowV3)],
+      [targetRowV1.shortId, toPromptItem(targetRowV1)],
+    ])
+    const evalV3 = evaluateDreamResponse(
+      JSON.stringify({
+        suggestions: [
+          {
+            kind: 'update',
+            target_short_ids: [targetRowV1.shortId],
+            source_short_id: epRowV3.shortId,
+            content: '最新第三版推导的构建规范。',
+            reason: '来自摘要第三版',
+          },
+        ],
+      }),
+      catalogV3,
+      { changedShortIds: new Set([epRowV3.shortId]) },
+    )
+    if (evalV3.status !== 'ok') throw new Error('expected ok')
+    const commitV3 = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epRowV3],
+      proposals: evalV3.proposals,
+      rowById: new Map([
+        [epRowV3.id, { id: epRowV3.id, version: 3 }],
+        [targetRowV1.id, { id: targetRowV1.id, version: 1 }],
+      ]),
+    })
+    expect(commitV3.insertedIds).toHaveLength(1)
+    expect(commitV3.advancedCount).toBe(1)
+    const pendingForTarget = await database.db
+      .select({ proposedContent: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(
+          eq(dreamSuggestions.status, 'pending'),
+          sql`${targetDoc.id}::uuid = any(${dreamSuggestions.entryIds})`,
+        ),
+      )
+    expect(pendingForTarget).toEqual([{ proposedContent: '最新第三版推导的构建规范。' }])
+
+    // 3. standard 省略 source_short_id 时目标漂移 -> 保守阻止批次内摘要推进水位
+    const epOmit = await writeSignalEpisode(svc, 71, { sessionId: 'omit-src-ep' })
+    const epOmitRow = await loadRow(epOmit.id)
+    const catalogOmit = new Map<string, DreamPromptItem>([
+      [epOmitRow.shortId, toPromptItem(epOmitRow)],
+      [targetRowV1.shortId, toPromptItem(targetRowV1)],
+    ])
+    const evalOmit = evaluateDreamResponse(
+      JSON.stringify({
+        suggestions: [
+          {
+            kind: 'update',
+            target_short_ids: [targetRowV1.shortId],
+            content: '省略来源时的更新建议。',
+            reason: '补充规范',
+          },
+        ],
+      }),
+      catalogOmit,
+      { changedShortIds: new Set([epOmitRow.shortId]) },
+    )
+    if (evalOmit.status !== 'ok') throw new Error('expected ok')
+    await svc.update(consoleScope, targetDoc.shortId, { content: '目标正式记忆已并发修改。' })
+    const omitRes = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epOmitRow],
+      proposals: evalOmit.proposals,
+      rowById: new Map([
+        [epOmitRow.id, { id: epOmitRow.id, version: 1 }],
+        [targetRowV1.id, { id: targetRowV1.id, version: 1 }],
+      ]),
+    })
+    expect(omitRes.insertedIds).toHaveLength(0)
+    expect(omitRes.advancedCount).toBe(0)
+    expect(await readWatermark(epOmit.id)).toMatchObject({ version: 1, dreamCheckedVersion: 0 })
+
+    // 4. habit 的 update 携带簇内全部摘要 sourceRefs：任一簇摘要并发删除后放弃写入过期建议
+    const h1 = await writeSignalEpisode(svc, 72, { sessionId: 'habit-s1' })
+    const h2 = await writeSignalEpisode(svc, 73, { sessionId: 'habit-s2' })
+    const h1Row = await loadRow(h1.id)
+    const h2Row = await loadRow(h2.id)
+    const targetRowV2 = await loadRow(targetDoc.id)
+    const habitProps = filterHabitCrossProposals(
+      [
+        {
+          kind: 'update',
+          entryIds: [targetRowV2.id],
+          keepId: null,
+          proposedTitle: targetRowV2.title,
+          proposedSummary: null,
+          proposedContent: '由跨会话习惯簇推导的更新内容。',
+          proposedDisclosure: null,
+          proposedChangeSummary: '习惯合并',
+          archivedNotes: null,
+          proposedTopics: null,
+          proposedEnvs: null,
+          proposedRealms: null,
+          proposedProjects: null,
+          proposedRuntimes: null,
+          proposedLinks: null,
+          proposedBootMode: null,
+          reason: '跨会话重复偏好',
+        },
+      ],
+      new Map([
+        [targetRowV2.id, targetRowV2],
+        [h1Row.id, h1Row],
+        [h2Row.id, h2Row],
+      ]),
+      ['work'],
+      'habit:test-cluster',
+      2,
+      [h1Row, h2Row],
+    )
+    expect(habitProps).toHaveLength(1)
+    await svc.remove(consoleScope, h1.shortId, { permanent: true })
+    const habitCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: habitProps,
+      rowById: new Map([
+        [targetRowV2.id, { id: targetRowV2.id, version: targetRowV2.version }],
+        [h1Row.id, { id: h1Row.id, version: 1 }],
+        [h2Row.id, { id: h2Row.id, version: 1 }],
+      ]),
+    })
+    expect(habitCommit.insertedIds).toHaveLength(0)
+  })
+
+  it('单参数 uuid[] 消除 65535 参数上限、同批同目标补链合并且不互相覆盖、大写 UUID 统一归一化生效', async () => {
+    // 1. 66,000 个 UUID 编译为单参数 uuid[] 绑定，绝不触发驱动 MAX_PARAMETERS_EXCEEDED
+    const dialect = new PgDialect()
+    const bigIds = Array.from(
+      { length: 66_000 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    )
+    const compiled = dialect.sqlToQuery(
+      sql`select id from entries where ${entries.id} = any(${uuidArraySql(bigIds)})`,
+    )
+    expect(compiled.params).toHaveLength(1)
+    expect(Array.isArray(compiled.params[0])).toBe(true)
+    expect((compiled.params[0] as string[]).length).toBe(66_000)
+
+    // 2. 同批向同一目标提交两条 link_entries：普通与 forceRegenerate 均合并全部链接且返回去重后的单条 ID
+    const svc = makeService()
+    const docA = (
+      await svc.create(consoleScope, entryInput({ title: '文档 A', content: '正文 A' }))
+    ).entry
+    const docB = (
+      await svc.create(consoleScope, entryInput({ title: '文档 B', content: '正文 B' }))
+    ).entry
+    const docC = (
+      await svc.create(consoleScope, entryInput({ title: '文档 C', content: '正文 C' }))
+    ).entry
+
+    const makeLinkProp = (targetShortId: string, reason: string): ParsedDreamProposal => ({
+      kind: 'link_entries',
+      entryIds: [docA.id],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: [{ targetShortId, relation: 'related', reason }],
+      proposedBootMode: null,
+      reason,
+    })
+
+    const normalLinkRes = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeLinkProp(docB.shortId, '关联 B'), makeLinkProp(docC.shortId, '关联 C')],
+      rowById: new Map([[docA.id, { id: docA.id, version: 1 }]]),
+      forceRegenerate: false,
+    })
+    expect(normalLinkRes.insertedIds).toHaveLength(1)
+    expect(normalLinkRes.committedLinks).toEqual([
+      { entryId: docA.id, targetShortIds: [docB.shortId, docC.shortId] },
+    ])
+
+    const forceLinkRes = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [
+        makeLinkProp(docB.shortId, '强制重跑 B'),
+        makeLinkProp(docC.shortId, '强制重跑 C'),
+      ],
+      rowById: new Map([[docA.id, { id: docA.id, version: 1 }]]),
+      forceRegenerate: true,
+    })
+    expect(forceLinkRes.insertedIds).toHaveLength(1)
+    const [linkRow] = await database.db
+      .select({ proposedLinks: dreamSuggestions.proposedLinks })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, forceLinkRes.insertedIds[0]!))
+    expect(linkRow?.proposedLinks?.map((l) => l.targetShortId).sort()).toEqual(
+      [docB.shortId, docC.shortId].sort(),
+    )
+
+    // 3. 大写 UUID 传入 applySuggestion、applySuggestionsBatch 与 reorganizePendingSuggestions 均正常生效
+    const upperApplyRes = await svc.applySuggestion(forceLinkRes.insertedIds[0]!.toUpperCase())
+    expect(upperApplyRes.outcome).toBe('applied')
+
+    const bootSugId = await insertDreamProposal(
+      database.db,
+      {
+        kind: 'adjust_boot_mode',
+        entryIds: [docB.id],
+        keepId: null,
+        proposedTitle: null,
+        proposedSummary: null,
+        proposedContent: null,
+        proposedDisclosure: null,
+        proposedChangeSummary: null,
+        archivedNotes: null,
+        proposedTopics: null,
+        proposedEnvs: null,
+        proposedRealms: null,
+        proposedProjects: null,
+        proposedRuntimes: null,
+        proposedLinks: null,
+        proposedBootMode: 'index',
+        reason: '大写批量应用测试',
+      },
+      new Map([[docB.id, { id: docB.id, version: 1 }]]),
+    )
+    const upperBatchRes = await svc.applySuggestionsBatch({
+      items: [{ id: bootSugId!.toUpperCase() }],
+    })
+    expect(upperBatchRes.appliedCount).toBe(1)
+
+    const masterKey = testMasterKey()
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
+      baseUrl: 'https://api.example.com/v1',
+      model: 'fake-chat',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+    const reorgSugId = await insertDreamProposal(
+      database.db,
+      {
+        kind: 'adjust_boot_mode',
+        entryIds: [docC.id],
+        keepId: null,
+        proposedTitle: null,
+        proposedSummary: null,
+        proposedContent: null,
+        proposedDisclosure: null,
+        proposedChangeSummary: null,
+        archivedNotes: null,
+        proposedTopics: null,
+        proposedEnvs: null,
+        proposedRealms: null,
+        proposedProjects: null,
+        proposedRuntimes: null,
+        proposedLinks: null,
+        proposedBootMode: 'index',
+        reason: '大写重跑测试',
+      },
+      new Map([[docC.id, { id: docC.id, version: 1 }]]),
+    )
+    const fakeJobs = {
+      enqueueDream: async () => ({ status: 'queued' as const, jobId: 'job-upper', position: 1 }),
+    } as unknown as Jobs
+    const upperReorgRes = await reorganizePendingSuggestions(
+      { db: database.db, jobs: fakeJobs },
+      { suggestionIds: [reorgSugId!.toUpperCase()] },
+    )
+    expect(upperReorgRes.deletedCount).toBe(1)
   })
 })

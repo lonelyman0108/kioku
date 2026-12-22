@@ -1,5 +1,5 @@
 import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
-import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, ne, or, sql } from 'drizzle-orm'
 
 import { withTx, type Db, type Tx } from '../db/client'
 import { dreamSuggestions, entries, entryLinks, settings } from '../db/schema'
@@ -12,6 +12,15 @@ type SuggestionRow = typeof dreamSuggestions.$inferSelect
 export const EPISODE_MANUAL_CHECKED_SETTING_KEY = 'episode_manual_checked_versions'
 const MAX_LOCK_SET_DRIFT_ATTEMPTS = 4
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+let lockSetDriftRetryCount = 0
+
+export function getLockSetDriftRetryCountForTest(): number {
+  return lockSetDriftRetryCount
+}
+
+export function resetLockSetDriftRetryCountForTest(): void {
+  lockSetDriftRetryCount = 0
+}
 
 // 锁集合漂移内部哨兵：当锁住 dream_suggestions 后发现预读集合之外的新关联词条时触发整事务回滚重试，严禁倒置全局锁序
 export class LockSetDriftError extends Error {
@@ -21,11 +30,9 @@ export class LockSetDriftError extends Error {
   }
 }
 
+// 单参数绑定 PostgreSQL uuid[]，避免大集合触发 65,535 参数上限
 export function uuidArraySql(ids: readonly string[]) {
-  return sql`array[${sql.join(
-    ids.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]::uuid[]`
+  return sql`${sql.param([...ids])}::uuid[]`
 }
 
 function parseVersionMap(raw: unknown): Record<string, number> {
@@ -147,7 +154,10 @@ export async function withRetryOnLockSetDrift<T>(
       return await withTx(db, fn)
     } catch (err) {
       if (err instanceof LockSetDriftError) {
-        if (attempt < maxAttempts) continue
+        if (attempt < maxAttempts) {
+          lockSetDriftRetryCount++
+          continue
+        }
         throw localizedMemoryError(
           409,
           locale,
@@ -199,13 +209,13 @@ export async function preReadMergeBacklinkEntryIds(
   const shortRows = await tx
     .select({ shortId: entries.shortId })
     .from(entries)
-    .where(inArray(entries.id, [...willDeleteEntryIds]))
+    .where(sql`${entries.id} = any(${uuidArraySql(willDeleteEntryIds)})`)
   const deletedShortIds = shortRows.map((r) => r.shortId)
   if (!deletedShortIds.length) return []
   const linkRows = await tx
     .select({ sourceEntryId: entryLinks.sourceEntryId })
     .from(entryLinks)
-    .where(inArray(entryLinks.targetShortId, deletedShortIds))
+    .where(sql`${entryLinks.targetShortId} = any(${sql.param(deletedShortIds)}::text[])`)
   return [...new Set(linkRows.map((r) => r.sourceEntryId).filter((id) => !excludeEntryIds.has(id)))]
 }
 
@@ -226,7 +236,7 @@ export async function lockEntriesAsc(
     const rows = await tx
       .select()
       .from(entries)
-      .where(inArray(entries.id, toAcquire))
+      .where(sql`${entries.id} = any(${uuidArraySql(toAcquire)})`)
       .orderBy(asc(entries.id))
       .for('update')
     for (const row of rows) byId.set(row.id, row)
@@ -239,7 +249,7 @@ export async function lockEntriesAsc(
       const rows = await tx
         .select()
         .from(entries)
-        .where(inArray(entries.id, missingFromMap))
+        .where(sql`${entries.id} = any(${uuidArraySql(missingFromMap)})`)
         .orderBy(asc(entries.id))
       for (const row of rows) byId.set(row.id, row)
     }
@@ -371,13 +381,15 @@ export async function invalidateCollateralPendingSuggestionsInTx(
   }
 
   if (toDeleteIds.length) {
-    await tx.delete(dreamSuggestions).where(inArray(dreamSuggestions.id, toDeleteIds))
+    await tx
+      .delete(dreamSuggestions)
+      .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(toDeleteIds)})`)
   }
   if (toRejectIds.length) {
     await tx
       .update(dreamSuggestions)
       .set({ status: 'rejected', decidedAt: now })
-      .where(inArray(dreamSuggestions.id, toRejectIds))
+      .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(toRejectIds)})`)
   }
 
   const rewoundEpisodeIds: string[] = []
@@ -393,7 +405,7 @@ export async function invalidateCollateralPendingSuggestionsInTx(
         .set({ dreamCheckedVersion: sql`greatest(0, ${entries.version} - 1)` })
         .where(
           and(
-            inArray(entries.id, rewindIds),
+            sql`${entries.id} = any(${uuidArraySql(rewindIds)})`,
             sql`${entries.dreamCheckedVersion} >= ${entries.version}`,
           ),
         )
@@ -474,7 +486,7 @@ export async function lockApplySuggestionInTx(
   )
   const { targetSuggestion: suggestion, overlappingPending } =
     await lockSuggestionsAndVerifyPreLock(tx, {
-      targetSuggestionId: suggestionId,
+      targetSuggestionId: peek.id,
       invalidatedEntryIds: willDeleteEntryIds,
       prelockedEntryIds: prelockedIds,
     })

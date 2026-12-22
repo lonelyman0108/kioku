@@ -5,12 +5,13 @@ import {
   normalizeSlugList,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, inArray, ne, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, ne, notInArray, sql, type SQL } from 'drizzle-orm'
 
 import { textArraySql } from '../access/scope'
 import { withTx, type Db } from '../db/client'
 import { entries } from '../db/schema'
 import { t } from '../i18n'
+import { uuidArraySql } from '../memory/suggestionLocking'
 import { ModelClientError, type ChatMessage } from '../models/client'
 import type { DreamFailedCooldownEntry } from '../models/store'
 import { clipChars } from '../recall/recall'
@@ -24,6 +25,7 @@ import {
 } from './dreamPrompt'
 import {
   insertDreamProposalInLockedTx,
+  mergeSuggestionReasons,
   prelockProposalSuggestionsInTx,
 } from './reorganizeSuggestions'
 import { countDistinctHabitSessions } from './rollingEpisode'
@@ -574,13 +576,52 @@ export interface CommitDreamBatchParams {
 
 export interface CommitDreamBatchResult {
   insertedIds: string[]
+  committedLinks: { entryId: string; targetShortIds: string[] }[]
   advancedCount: number
 }
 
+// 合并同批面向同一目标词条的多条单目标 link_entries 提议，防止 forceRegenerate 下后项覆盖前项及统计重复
+function coalesceSingleTargetLinkProposals(
+  items: readonly { prop: ParsedDreamProposal; concreteVersions: number[] }[],
+): { prop: ParsedDreamProposal; concreteVersions: number[] }[] {
+  const out: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
+  const linkIndexByTarget = new Map<string, number>()
+
+  for (const item of items) {
+    const { prop, concreteVersions } = item
+    if (prop.kind !== 'link_entries' || prop.entryIds.length !== 1 || !prop.proposedLinks?.length) {
+      out.push(item)
+      continue
+    }
+    const targetId = prop.entryIds[0]!
+    const prevIdx = linkIndexByTarget.get(targetId)
+    if (prevIdx === undefined) {
+      linkIndexByTarget.set(targetId, out.length)
+      out.push({
+        prop: { ...prop, proposedLinks: [...prop.proposedLinks] },
+        concreteVersions,
+      })
+      continue
+    }
+    const prev = out[prevIdx]!
+    const combinedLinks = [...(prev.prop.proposedLinks ?? []), ...prop.proposedLinks]
+    const combinedWarnings = [...(prev.prop.secretWarnings ?? []), ...(prop.secretWarnings ?? [])]
+    prev.prop = {
+      ...prev.prop,
+      proposedLinks: combinedLinks,
+      proposedChangeSummary: prev.prop.proposedChangeSummary ?? prop.proposedChangeSummary,
+      priority: Math.max(prev.prop.priority ?? 0, prop.priority ?? 0),
+      secretWarnings: combinedWarnings.length ? combinedWarnings : null,
+      reason: mergeSuggestionReasons(prev.prop.reason, prop.reason),
+    }
+  }
+  return out
+}
+
 // 单事务原子提交批次建议与已整理版本水位：
-// 1. 按 entries.id ASC 一次性锁齐全部水位行与提议源词条，再按 dream_suggestions.id ASC 锁齐关联建议
-// 2. 若某条提议因并发删除、过期或版本漂移而放弃写入，阻止同提议内其他仍存活的会话摘要推进水位
-// 3. 仅当词条未删、未过期、版本与 dreamCheckedVersion 均未发生并发变化时才推进水位，消除同版本水位竞态
+// 1. 按 entries.id ASC 一次性锁齐全部水位行、提议目标及显式来源词条，再按 dream_suggestions.id ASC 锁齐关联建议
+// 2. 复验目标与来源均未删除、未过期、未漂移；若提议因此放弃，阻止关联（及省略来源的保守范围）存活摘要误推进水位
+// 3. 合并同批同目标补链并对返回 ID 去重；仅当词条版本与 dreamCheckedVersion 均未并发漂移时推进水位
 export async function commitDreamBatchProposalsAndWatermarks(
   db: Db,
   params: CommitDreamBatchParams,
@@ -589,10 +630,11 @@ export async function commitDreamBatchProposalsAndWatermarks(
     ...new Set([
       ...params.watermarkRows.map((r) => r.id),
       ...params.proposals.flatMap((p) => p.entryIds),
+      ...params.proposals.flatMap((p) => p.sourceRefs?.map((s) => s.id) ?? []),
     ]),
   ].sort()
   if (!uniqueEntryIds.length) {
-    return { insertedIds: [], advancedCount: 0 }
+    return { insertedIds: [], committedLinks: [], advancedCount: 0 }
   }
 
   return withTx(db, async (tx, now) => {
@@ -607,10 +649,11 @@ export async function commitDreamBatchProposalsAndWatermarks(
         validTo: entries.validTo,
       })
       .from(entries)
-      .where(inArray(entries.id, uniqueEntryIds))
+      .where(sql`${entries.id} = any(${uuidArraySql(uniqueEntryIds)})`)
       .orderBy(asc(entries.id))
       .for('update')
     const lockedById = new Map(lockedEntries.map((r) => [r.id, r]))
+    const watermarkIdSet = new Set(params.watermarkRows.map((r) => r.id))
     const watermarkEpisodeIdByShortId = new Map<string, string>()
     for (const row of params.watermarkRows) {
       if (row.kind === 'episode') {
@@ -618,61 +661,105 @@ export async function commitDreamBatchProposalsAndWatermarks(
       }
     }
 
+    const isAliveAtVersion = (id: string, expectedVersion: number) => {
+      const locked = lockedById.get(id)
+      return (
+        locked !== undefined &&
+        locked.deletedAt === null &&
+        (locked.validTo === null || locked.validTo > now) &&
+        locked.version === expectedVersion
+      )
+    }
+
     const blockedAdvanceIds = new Set<string>()
-    const validProposals: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
+    const rawValidProposals: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
 
     for (const prop of params.proposals) {
       const versions = prop.entryIds.map((id) => params.rowById.get(id)?.version)
       if (versions.some((v) => v === undefined)) continue
       const concreteVersions = versions as number[]
-      const allValid = prop.entryIds.every((id, idx) => {
-        const locked = lockedById.get(id)
-        return (
-          locked !== undefined &&
-          locked.deletedAt === null &&
-          (locked.validTo === null || locked.validTo > now) &&
-          locked.version === concreteVersions[idx]
-        )
-      })
-      if (!allValid) {
+
+      const targetsValid = prop.entryIds.every((id, idx) =>
+        isAliveAtVersion(id, concreteVersions[idx]!),
+      )
+      // 显式 sourceRefs 必须存活且版本未漂移；若 standard 对邻居发起省略来源的 update，则隐式校验批次水位项均未漂移
+      const explicitSourcesValid =
+        prop.sourceRefs?.every((src) => isAliveAtVersion(src.id, src.version)) ?? true
+      const isOmittedSourceNeighborUpdate =
+        prop.kind === 'update' &&
+        !prop.sourceRefs?.length &&
+        prop.entryIds.length === 1 &&
+        !watermarkIdSet.has(prop.entryIds[0]!)
+      const implicitSourcesValid =
+        !isOmittedSourceNeighborUpdate ||
+        params.watermarkRows.every((row) => isAliveAtVersion(row.id, row.version))
+
+      if (!targetsValid || !explicitSourcesValid || !implicitSourcesValid) {
         for (let i = 0; i < prop.entryIds.length; i++) {
           const eid = prop.entryIds[i]!
           const locked = lockedById.get(eid)
-          if (
-            locked &&
-            locked.kind === 'episode' &&
-            locked.deletedAt === null &&
-            (locked.validTo === null || locked.validTo > now) &&
-            locked.version === concreteVersions[i]
-          ) {
+          if (locked?.kind === 'episode' && isAliveAtVersion(eid, concreteVersions[i]!)) {
             blockedAdvanceIds.add(eid)
+          }
+        }
+        let matchedSourceEpisode = false
+        for (const src of prop.sourceRefs ?? []) {
+          const locked = lockedById.get(src.id)
+          if (locked?.kind === 'episode') {
+            matchedSourceEpisode = true
+            if (isAliveAtVersion(src.id, src.version)) {
+              blockedAdvanceIds.add(src.id)
+            }
           }
         }
         if (prop.actionDiscriminator) {
           const m = SOURCE_DISC_SHORT_ID_RE.exec(prop.actionDiscriminator)
           const srcId = m ? watermarkEpisodeIdByShortId.get(normalizeShortId(m[1]!)) : undefined
-          if (srcId) blockedAdvanceIds.add(srcId)
+          if (srcId) {
+            matchedSourceEpisode = true
+            blockedAdvanceIds.add(srcId)
+          }
         }
-        if (params.blockAllWatermarkEpisodesOnDrop) {
+        // 目标漂移且无法确定来源摘要的 update（如 standard 省略 source_short_id）保守阻止本批摘要推进水位
+        const omittedSourceUpdate =
+          prop.kind === 'update' && !matchedSourceEpisode && !prop.sourceRefs?.length
+        if (params.blockAllWatermarkEpisodesOnDrop || omittedSourceUpdate) {
           for (const row of params.watermarkRows) {
             if (row.kind === 'episode') blockedAdvanceIds.add(row.id)
           }
         }
         continue
       }
-      validProposals.push({ prop, concreteVersions })
+      rawValidProposals.push({ prop, concreteVersions })
     }
 
+    const validProposals = coalesceSingleTargetLinkProposals(rawValidProposals)
     if (validProposals.length > 1) {
       await prelockProposalSuggestionsInTx(tx, validProposals)
     }
 
+    const insertedIdSet = new Set<string>()
     const insertedIds: string[] = []
+    const committedLinks: { entryId: string; targetShortIds: string[] }[] = []
     for (const { prop, concreteVersions } of validProposals) {
       const id = await insertDreamProposalInLockedTx(tx, now, prop, lockedById, concreteVersions, {
         forceRegenerate: params.forceRegenerate,
       })
-      if (id) insertedIds.push(id)
+      if (id && !insertedIdSet.has(id)) {
+        insertedIdSet.add(id)
+        insertedIds.push(id)
+      }
+      if (
+        id &&
+        prop.kind === 'link_entries' &&
+        prop.entryIds.length === 1 &&
+        prop.proposedLinks?.length
+      ) {
+        committedLinks.push({
+          entryId: prop.entryIds[0]!,
+          targetShortIds: prop.proposedLinks.map((l) => l.targetShortId),
+        })
+      }
     }
 
     const advanceIds: string[] = []
@@ -693,25 +780,17 @@ export async function commitDreamBatchProposalsAndWatermarks(
     }
 
     if (advanceIds.length > 0) {
-      const idArray = sql`array[${sql.join(
-        advanceIds.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )}]`
-      const verArray = sql`array[${sql.join(
-        advanceVers.map((ver) => sql`${ver}::int`),
-        sql`, `,
-      )}]`
       await tx.execute(sql`
         update ${entries}
         set dream_checked_version = v.ver
-        from unnest(${idArray}, ${verArray}) as v(id, ver)
+        from unnest(${uuidArraySql(advanceIds)}, ${sql.param(advanceVers)}::int[]) as v(id, ver)
         where ${entries.id} = v.id
           and ${entries.version} = v.ver
           and ${entries.dreamCheckedVersion} < v.ver
       `)
     }
 
-    return { insertedIds, advancedCount: advanceIds.length }
+    return { insertedIds, committedLinks, advancedCount: advanceIds.length }
   })
 }
 
@@ -721,6 +800,7 @@ export function filterHabitCrossProposals(
   taskRealms: readonly string[],
   clusterDiscriminator: string,
   minDistinctSessions: number,
+  clusterEpisodes: readonly Pick<EntryRow, 'id' | 'version'>[],
 ): ParsedDreamProposal[] {
   const out: ParsedDreamProposal[] = []
   for (const prop of proposals) {
@@ -731,13 +811,40 @@ export function filterHabitCrossProposals(
       if (chosenEps.length < 2 || countDistinctHabitSessions(chosenEps) < minDistinctSessions) {
         continue
       }
+      out.push({ ...prop, actionDiscriminator: clusterDiscriminator })
     } else if (prop.kind === 'update') {
       const target = prop.entryIds[0] ? byId.get(prop.entryIds[0]) : undefined
       if (!target || !canFlowRealmInto(target.realms, taskRealms)) continue
+      out.push({
+        ...prop,
+        actionDiscriminator: clusterDiscriminator,
+        sourceRefs: clusterEpisodes.map((ep) => ({ id: ep.id, version: ep.version })),
+      })
+    } else {
+      out.push({ ...prop, actionDiscriminator: clusterDiscriminator })
     }
-    out.push({ ...prop, actionDiscriminator: clusterDiscriminator })
   }
   return out
+}
+
+// 为跨记忆单条摘要对账生成的 update 提议补充显式来源引用与带版本区分符，防源摘要滚动或删除后写入过期建议
+export function normalizeEpisodeCrossProposals(
+  proposals: readonly ParsedDreamProposal[],
+  episode: Pick<EntryRow, 'id' | 'shortId' | 'version'>,
+): ParsedDreamProposal[] {
+  return proposals.map((prop) => {
+    if (prop.kind !== 'update') return prop
+    const hasEpRef = prop.sourceRefs?.some((s) => s.id === episode.id) ?? false
+    const sourceRefs = hasEpRef
+      ? prop.sourceRefs
+      : [...(prop.sourceRefs ?? []), { id: episode.id, version: episode.version }]
+    return {
+      ...prop,
+      sourceRefs,
+      actionDiscriminator:
+        prop.actionDiscriminator ?? `from:${episode.shortId}:v${episode.version}`,
+    }
+  })
 }
 
 export function notInDreamCooldownSql(

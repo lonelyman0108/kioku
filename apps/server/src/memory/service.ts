@@ -60,7 +60,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  ne,
   or,
   sql,
   type SQL,
@@ -137,6 +136,7 @@ import {
   lockEntriesAsc,
   lockSuggestionsAndVerifyPreLock,
   preReadOverlappingPendingEntryIds,
+  uuidArraySql,
   withRetryOnLockSetDrift,
 } from './suggestionLocking'
 
@@ -1413,7 +1413,8 @@ export class EntryService {
     request: BatchApplySuggestionsRequest,
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<BatchApplySuggestionsResponse> {
-    const uniqueIds = [...new Set(request.items.map((item) => item.id))]
+    const normalizedItemIds = request.items.map((item) => item.id.toLowerCase())
+    const uniqueIds = [...new Set(normalizedItemIds)]
     const metaRows = uniqueIds.length
       ? await this.db
           .select({
@@ -1422,7 +1423,7 @@ export class EntryService {
             entryIds: dreamSuggestions.entryIds,
           })
           .from(dreamSuggestions)
-          .where(inArray(dreamSuggestions.id, uniqueIds))
+          .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(uniqueIds)})`)
       : []
     const metaById = new Map(metaRows.map((r) => [r.id, r]))
 
@@ -1445,14 +1446,14 @@ export class EntryService {
     const ownerByEntryId = new Map<string, number>()
     const ownerBySuggestionId = new Map<string, number>()
     for (let i = 0; i < request.items.length; i++) {
-      const item = request.items[i]!
-      const prevSameSuggestion = ownerBySuggestionId.get(item.id)
+      const normId = normalizedItemIds[i]!
+      const prevSameSuggestion = ownerBySuggestionId.get(normId)
       if (prevSameSuggestion !== undefined) {
         union(prevSameSuggestion, i)
       } else {
-        ownerBySuggestionId.set(item.id, i)
+        ownerBySuggestionId.set(normId, i)
       }
-      const meta = metaById.get(item.id)
+      const meta = metaById.get(normId)
       if (meta) {
         for (const eid of meta.entryIds) {
           const prevOwner = ownerByEntryId.get(eid)
@@ -1481,14 +1482,19 @@ export class EntryService {
 
     for (const indices of groups.values()) {
       const orderedIndices = [...indices].sort((a, b) => {
-        const rankA = batchApplySortRank(metaById.get(request.items[a]!.id)?.kind)
-        const rankB = batchApplySortRank(metaById.get(request.items[b]!.id)?.kind)
+        const rankA = batchApplySortRank(metaById.get(normalizedItemIds[a]!)?.kind)
+        const rankB = batchApplySortRank(metaById.get(normalizedItemIds[b]!)?.kind)
         return rankA !== rankB ? rankA - rankB : a - b
       })
 
       const groupEntryIds = [
         ...new Set(
-          orderedIndices.flatMap((idx) => metaById.get(request.items[idx]!.id)?.entryIds ?? []),
+          orderedIndices.flatMap((idx) => metaById.get(normalizedItemIds[idx]!)?.entryIds ?? []),
+        ),
+      ].sort()
+      const groupSuggestionIds = [
+        ...new Set(
+          orderedIndices.map((idx) => normalizedItemIds[idx]!).filter((id) => metaById.has(id)),
         ),
       ].sort()
       const prelockedEntryIds = new Set(groupEntryIds)
@@ -1497,13 +1503,21 @@ export class EntryService {
 
       try {
         await withTx(this.db, async (tx, now) => {
-          // 统一全仓锁顺序：事务开头先按 entries.id 升序锁齐本组关联记忆，再逐条锁并应用 dream_suggestions
+          // 严守全局无环锁序：事务开头先按 entries.id ASC 锁齐本组记忆，再按 dream_suggestions.id ASC 锁齐本组建议，随后按业务优先级逐条应用
           if (groupEntryIds.length) {
             await tx
               .select({ id: entries.id })
               .from(entries)
-              .where(inArray(entries.id, groupEntryIds))
+              .where(sql`${entries.id} = any(${uuidArraySql(groupEntryIds)})`)
               .orderBy(asc(entries.id))
+              .for('update')
+          }
+          if (groupSuggestionIds.length) {
+            await tx
+              .select({ id: dreamSuggestions.id })
+              .from(dreamSuggestions)
+              .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(groupSuggestionIds)})`)
+              .orderBy(asc(dreamSuggestions.id))
               .for('update')
           }
 
@@ -1511,7 +1525,7 @@ export class EntryService {
             const item = request.items[idx]!
             try {
               const applied = await tx.transaction((sp) =>
-                this.applySuggestionInTx(sp, now, item.id, item.overrides ?? {}, {
+                this.applySuggestionInTx(sp, now, normalizedItemIds[idx]!, item.overrides ?? {}, {
                   prelockedEntryIds,
                   batchSafeOnly: true,
                   locale,
@@ -3096,20 +3110,29 @@ export class EntryService {
       const stagedDisclosure = nextDisclosure !== existing.disclosure ? nextDisclosure : null
 
       if (input.stageToInbox) {
-        // 复用标准 tidy 指纹并支持同版本重复暂存平滑覆盖，同时淘汰同记忆旧版本待确认 tidy
+        // 复用标准 tidy 指纹并支持同版本重复暂存平滑覆盖，按 dream_suggestions.id ASC 一次性锁齐再淘汰旧待确认 tidy
         const fingerprint = suggestionFingerprint('tidy', [existing.id], [existing.version])
-        await tx
-          .update(dreamSuggestions)
-          .set({ status: 'rejected', decidedAt: now })
-          .where(
-            and(
-              eq(dreamSuggestions.status, 'pending'),
-              eq(dreamSuggestions.kind, 'tidy'),
-              sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
-              sql`${dreamSuggestions.entryIds}[1] = ${existing.id}::uuid`,
-              ne(dreamSuggestions.fingerprint, fingerprint),
-            ),
-          )
+        const obsoleteTidyCond = and(
+          eq(dreamSuggestions.status, 'pending'),
+          eq(dreamSuggestions.kind, 'tidy'),
+          sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
+          sql`${dreamSuggestions.entryIds}[1] = ${existing.id}::uuid`,
+        )
+        const lockedTidyRows = await tx
+          .select({ id: dreamSuggestions.id, fingerprint: dreamSuggestions.fingerprint })
+          .from(dreamSuggestions)
+          .where(or(eq(dreamSuggestions.fingerprint, fingerprint), obsoleteTidyCond))
+          .orderBy(asc(dreamSuggestions.id))
+          .for('update')
+        const obsoleteIds = lockedTidyRows
+          .filter((r) => r.fingerprint !== fingerprint)
+          .map((r) => r.id)
+        if (obsoleteIds.length) {
+          await tx
+            .update(dreamSuggestions)
+            .set({ status: 'rejected', decidedAt: now })
+            .where(sql`${dreamSuggestions.id} = any(${uuidArraySql(obsoleteIds)})`)
+        }
         const stagedReason =
           cleanOptionalText(input.reason) ?? t(locale, 'memory.singleTidyStagedReason')
         const sanitizedWarnings = parseSecretWarnings(input.secretWarnings)

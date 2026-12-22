@@ -39,6 +39,7 @@ import { carryForwardTidyCheckedVersions, type TidyCheckedVersionTransition } fr
 import { clipChars } from '../recall/text'
 import { toSnapshot } from './entryViews'
 import { syncEntryLinks } from './links'
+import { uuidArraySql } from './suggestionLocking'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -538,14 +539,41 @@ export async function applyHygieneSweep(
     let skippedCount = 0
     let matchedAllow = 0
 
+    // 先筛选需要修改的目标并按 entries.id ASC 一次性加锁后再逐条更新，严守全局无环锁序避免与后台整理死锁
+    const plannedIds: string[] = []
     for (const row of rows) {
       if (allowSet) {
         if (!allowSet.has(row.shortId)) continue
         matchedAllow++
       }
+      if (!computeDeterministicFixes(row, index)) {
+        if (allowSet) skippedCount++
+        continue
+      }
+      plannedIds.push(row.id)
+    }
+
+    const lockedTargetRows = plannedIds.length
+      ? await tx
+          .select()
+          .from(entries)
+          .where(sql`${entries.id} = any(${uuidArraySql([...plannedIds].sort())})`)
+          .orderBy(asc(entries.id))
+          .for('update')
+      : []
+
+    for (const row of lockedTargetRows) {
+      if (
+        row.kind !== 'entry' ||
+        row.deletedAt !== null ||
+        (row.validTo !== null && row.validTo <= now)
+      ) {
+        skippedCount++
+        continue
+      }
       const plan = computeDeterministicFixes(row, index)
       if (!plan) {
-        if (allowSet) skippedCount++
+        skippedCount++
         continue
       }
 
@@ -613,6 +641,7 @@ export async function applyHygieneSweep(
     if (allowSet) {
       skippedCount += allowSet.size - matchedAllow
     }
+    updatedShorts.sort()
 
     if (tidyTransitions.length) {
       await carryForwardTidyCheckedVersions(tx, tidyTransitions)
