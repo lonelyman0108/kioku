@@ -528,4 +528,140 @@ describe('createBackfillController pending 窗口过期去重、取消竞态与�
     expect(mock.jobs.size).toBe(0)
     stop.abort()
   })
+
+  it('待触发的补齐重试期间保存无关对话模型配置，不得丢失待执行重试且保留补偿上限', async () => {
+    const mock = createMockBoss({ failUpsertTimes: 1 })
+    const stop = new AbortController()
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+      retryDelaysMs: [25, 40],
+    })
+
+    // 1. 清库切换首次入队失败，挂载 25ms 重试
+    await ctrl.applyTransition({
+      seq: 1,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    expect(mock.jobs.size).toBe(0)
+
+    // 2. 重试到期前插入一次仅改对话模型的无关保存通知（embeddingActive=true, cancelRunning=false, triggerBackfill=false）
+    await ctrl.applyTransition({
+      seq: 2,
+      cancelRunning: false,
+      triggerBackfill: false,
+      embeddingActive: true,
+    })
+
+    // 3. 迁移后的重试到期仍须成功补齐入队
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(mock.jobs.size).toBe(1)
+    stop.abort()
+  })
+
+  it('配置过渡等待旧任务退出期间用户显式取消，过渡恢复后不得再次创建新任务', async () => {
+    const mock = createMockBoss()
+    const stop = new AbortController()
+    const oldRunGate: {
+      started: (() => void) | null
+      release: (() => void) | null
+    } = { started: null, release: null }
+    const oldRunStarted = new Promise<void>((resolve) => {
+      oldRunGate.started = resolve
+    })
+    const waitGate: {
+      entered: (() => void) | null
+      release: (() => void) | null
+    } = { entered: null, release: null }
+    const waitEntered = new Promise<void>((resolve) => {
+      waitGate.entered = resolve
+    })
+    let pauseFirstWait = true
+
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async (promise) => {
+        if (pauseFirstWait) {
+          pauseFirstWait = false
+          waitGate.entered?.()
+          await new Promise<void>((resolve) => {
+            waitGate.release = resolve
+          })
+        }
+        await promise?.catch(() => undefined)
+      },
+      runBackfill: async () => {
+        oldRunGate.started?.()
+        await new Promise<void>((resolve) => {
+          oldRunGate.release = resolve
+        })
+        return 0
+      },
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'old' })).toBe('enqueued')
+    mock.jobs.get('job-1')!.state = 'active'
+    const oldHandle = ctrl.handleJob({ id: 'job-1' })
+    await oldRunStarted
+
+    // 1. 模型切换发出中止并进入 waitBriefly
+    const transitionPromise = ctrl.applyTransition({
+      seq: 2,
+      cancelRunning: true,
+      triggerBackfill: true,
+      embeddingActive: true,
+    })
+    await waitEntered
+
+    // 2. 等待期间用户显式调用 cancel()，放行旧任务退出
+    const userCancelPromise = ctrl.cancel()
+    oldRunGate.release?.()
+    await oldHandle
+    mock.jobs.get('job-1')!.state = 'completed'
+    expect(await userCancelPromise).toBe(true)
+
+    // 3. 放行过渡第二段锁：因观察到用户取消代际变化，不得新建 job-2
+    waitGate.release?.()
+    await transitionPromise
+    expect(mock.jobs.size).toBe(1)
+    expect(ctrl.getState().running).toBe(false)
+    stop.abort()
+  })
+
+  it('取消结果不确定时 isDefinitelyRunning 为 false，手动触发不短路并核实重建新任务', async () => {
+    const mock = createMockBoss({ failCancelTimes: 1, failCancelAfterCommit: true })
+    const stop = new AbortController()
+    const ctrl = createBackfillController({
+      boss: mock.boss,
+      db: {} as Db,
+      masterKey: null,
+      stopSignal: stop.signal,
+      requeueDrifted: async () => undefined,
+      trackIdSet: (set, id) => set.add(id),
+      waitBriefly: async () => undefined,
+    })
+
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
+    expect(ctrl.isDefinitelyRunning()).toBe(true)
+
+    // cancel 在 DB 已生效但响应抛错：isDefinitelyRunning 须转为 false，避免路由层错误短路
+    expect(await ctrl.cancel()).toBe(false)
+    expect(ctrl.isDefinitelyRunning()).toBe(false)
+    expect(await ctrl.enqueueWithStatus({ total: 1, model: 'm1' })).toBe('enqueued')
+    expect(mock.jobs.get('job-1')?.state).toBe('cancelled')
+    expect(mock.jobs.get('job-2')?.state).toBe('created')
+    stop.abort()
+  })
 })

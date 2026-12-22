@@ -153,6 +153,7 @@ export interface Jobs {
   enqueueBackfill(options?: BackfillEnqueueOptions): Promise<boolean>
   enqueueBackfillWithStatus?(options?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus>
   applyEmbeddingTransition?(notice: EmbeddingTransitionNotice): Promise<void>
+  isEmbeddingBackfillDefinitelyRunning?(): boolean
   getEmbeddingBackfillState?(): EmbeddingBackfillState
   cancelEmbeddingBackfill?(): Promise<boolean>
   enqueueExtraction(target: BufferedBucket, delaySeconds: number): Promise<void>
@@ -615,6 +616,7 @@ export async function startJobs(options: {
     enqueueBackfill: backfill.enqueue,
     enqueueBackfillWithStatus: backfill.enqueueWithStatus,
     applyEmbeddingTransition: backfill.applyTransition,
+    isEmbeddingBackfillDefinitelyRunning: backfill.isDefinitelyRunning,
     getEmbeddingBackfillState: backfill.getState,
     cancelEmbeddingBackfill: backfill.cancel,
     enqueueExtraction: async (target, delaySeconds) => {

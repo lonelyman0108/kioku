@@ -27,6 +27,7 @@ export interface BackfillController {
   enqueue(options?: BackfillEnqueueOptions): Promise<boolean>
   enqueueWithStatus(options?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus>
   applyTransition(notice: EmbeddingTransitionNotice): Promise<void>
+  isDefinitelyRunning(): boolean
   getState(): EmbeddingBackfillState
   cancel(): Promise<boolean>
   handleJob(job: { id: string } | undefined): Promise<void>
@@ -77,9 +78,12 @@ export function createBackfillController(deps: {
   let activeBackfillSeq = 0
   // 代际令牌：每次取消、停用、手动入队成功或关停时递增，防止已排入锁队列的旧重试回调死灰复燃
   let retryGen = 0
+  // 用户显式取消代际：用于中断跨锁等待中的配置过渡，避免用户取消后仍创建新任务
+  let userCancelGen = 0
   let enqueueRetry: { seq: number; attempts: number } = { seq: 0, attempts: 0 }
   let requeueRetry: { seq: number; attempts: number } = { seq: 0, attempts: 0 }
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingRetryReason: RetryReason | null = null
   let pendingWatchdogTimer: ReturnType<typeof setTimeout> | null = null
   let abortController: AbortController | null = null
   let runPromise: Promise<void> | null = null
@@ -123,6 +127,7 @@ export function createBackfillController(deps: {
     } = {},
   ) => {
     retryGen += 1
+    pendingRetryReason = null
     if (retryTimer !== null) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -176,6 +181,7 @@ export function createBackfillController(deps: {
     if (budget.attempts >= retryDelaysMs.length) return
     const delayMs = retryDelaysMs[budget.attempts]!
     budget.attempts += 1
+    pendingRetryReason = reason
     const myGen = retryGen
     retryTimer = setTimeout(() => {
       retryTimer = null
@@ -183,6 +189,7 @@ export function createBackfillController(deps: {
         if (myGen !== retryGen || deps.stopSignal.aborted || !latestEmbeddingActive) {
           return
         }
+        pendingRetryReason = null
         const status = await enqueueUnlocked({ rescanOnConflict: true })
         if (status === 'enqueued' || status === 'already_running') {
           latestBackfillTriggeredSeq = Math.max(latestBackfillTriggeredSeq, targetSeq)
@@ -404,6 +411,9 @@ export function createBackfillController(deps: {
   const enqueue = async (opts?: BackfillEnqueueOptions): Promise<boolean> =>
     (await enqueueWithStatus(opts)) === 'enqueued'
 
+  const isDefinitelyRunning = (): boolean =>
+    running || (pendingUntil > now() && !pendingStateUncertain)
+
   const getState = (): EmbeddingBackfillState => {
     const isRunning = running || pendingUntil > now()
     return {
@@ -470,7 +480,10 @@ export function createBackfillController(deps: {
   }
 
   const cancel = async (): Promise<boolean> => {
-    const action = await withLock(() => cancelUnlocked({ clearRescan: true }))
+    const action = await withLock(() => {
+      userCancelGen += 1
+      return cancelUnlocked({ clearRescan: true })
+    })
     if (action.promise) {
       await deps.waitBriefly(action.promise)
     }
@@ -480,21 +493,38 @@ export function createBackfillController(deps: {
   // 按事务提交序号有序应用配置切换后的取消与回填副作用，禁止过期停用取消较新启用模型的补齐任务
   const applyTransition = async (notice: EmbeddingTransitionNotice): Promise<void> => {
     const cancelAction = await withLock(async () => {
+      const observedUserCancelGen = userCancelGen
       if (notice.seq > latestConfigSeq) {
+        const carriedReason = pendingRetryReason
+        const carriedRequeueAttempts = requeueRetry.attempts
         latestConfigSeq = notice.seq
         latestEmbeddingActive = notice.embeddingActive
-        // 新配置序号到来时作废旧代际重试回调并重置跨配置重试预算
-        invalidateRetriesUnlocked({ resetEnqueueBudget: true, resetRequeueBudget: true })
+        const embeddingUnchangedAndActive =
+          notice.embeddingActive && !notice.cancelRunning && !notice.triggerBackfill
+        invalidateRetriesUnlocked({
+          resetEnqueueBudget: true,
+          resetRequeueBudget: !embeddingUnchangedAndActive,
+        })
+        // 仅修改无关配置（如对话模型）且嵌入仍启用时，将尚未触发的重试意图迁移到新序号，防止丢补齐
+        if (embeddingUnchangedAndActive && carriedReason !== null) {
+          if (carriedReason === 'requeue') {
+            requeueRetry = {
+              seq: latestConfigSeq,
+              attempts: Math.max(0, carriedRequeueAttempts - 1),
+            }
+          }
+          scheduleRetryUnlocked(carriedReason, latestConfigSeq)
+        }
       }
       if (!notice.cancelRunning) {
-        return { promise: null as Promise<void> | null }
+        return { promise: null as Promise<void> | null, observedUserCancelGen }
       }
       const isLatest = notice.seq === latestConfigSeq
       const res = await cancelUnlocked({
         minSeqExclusive: notice.seq,
         clearRescan: isLatest && !notice.triggerBackfill,
       })
-      return { promise: res.promise }
+      return { promise: res.promise, observedUserCancelGen }
     })
 
     if (cancelAction.promise) {
@@ -504,6 +534,7 @@ export function createBackfillController(deps: {
     if (!notice.triggerBackfill) return
 
     await withLock(async () => {
+      if (userCancelGen !== cancelAction.observedUserCancelGen) return
       if (!latestEmbeddingActive) return
       if (notice.seq < latestConfigSeq && latestBackfillTriggeredSeq >= latestConfigSeq) {
         return
@@ -659,5 +690,13 @@ export function createBackfillController(deps: {
     }
   }
 
-  return { enqueue, enqueueWithStatus, applyTransition, getState, cancel, handleJob }
+  return {
+    enqueue,
+    enqueueWithStatus,
+    applyTransition,
+    isDefinitelyRunning,
+    getState,
+    cancel,
+    handleJob,
+  }
 }

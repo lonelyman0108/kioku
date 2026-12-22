@@ -369,7 +369,10 @@ export function settingsRoutes(deps: Deps) {
       return c.body(null, 204)
     })
     .openapi(backfillRoute, async (c) => {
-      if (deps.jobs?.getEmbeddingBackfillState?.().running) {
+      const definitelyRunning = deps.jobs?.isEmbeddingBackfillDefinitelyRunning
+        ? deps.jobs.isEmbeddingBackfillDefinitelyRunning()
+        : Boolean(deps.jobs?.getEmbeddingBackfillState?.().running)
+      if (definitelyRunning) {
         return c.json({ queued: 0, status: 'already_running' as const }, 200)
       }
       const catalog = await loadModelCatalog(deps.db, localeOf(c))
