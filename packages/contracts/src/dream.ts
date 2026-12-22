@@ -102,6 +102,7 @@ export const EmbeddingBackfillRunSummary = z.object({
   processed: z.number().int().min(0),
   total: z.number().int().min(0),
   updated: z.number().int().min(0),
+  deferred: z.number().int().min(0).optional(),
   model: z.string().nullable(),
   error: z.string().nullable(),
   startedAt: z.string(),
@@ -117,6 +118,7 @@ export const EmbeddingBackfillState = z.object({
   lastFinishedAt: z.string().nullable(),
   lastOutcome: EmbeddingBackfillOutcome.nullable(),
   lastUpdatedCount: z.number().int().min(0),
+  lastDeferredCount: z.number().int().min(0).optional(),
   lastError: z.string().nullable(),
   recentRuns: z.array(EmbeddingBackfillRunSummary).optional(),
 })

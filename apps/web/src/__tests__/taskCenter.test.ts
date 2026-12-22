@@ -1046,4 +1046,64 @@ describe('taskCenter', () => {
       ['std-auth-failed', 1],
     ])
   })
+
+  it('向量补齐历史存在 deferred 延迟重试项时不误报索引最新，混合更新时同步展示延迟数量', () => {
+    const merged = mergeTaskHistory(null, {
+      running: false,
+      processed: 0,
+      total: 0,
+      model: 'embed-a',
+      lastFinishedAt: '2026-12-22T03:00:00.000Z',
+      lastOutcome: 'ok',
+      lastUpdatedCount: 0,
+      lastDeferredCount: 2,
+      lastError: null,
+      recentRuns: [
+        {
+          id: 'bf-deferred-only',
+          outcome: 'ok',
+          processed: 2,
+          total: 2,
+          updated: 0,
+          deferred: 2,
+          model: 'embed-a',
+          error: null,
+          startedAt: '2026-12-22T02:59:50.000Z',
+          finishedAt: '2026-12-22T03:00:00.000Z',
+        },
+        {
+          id: 'bf-mixed',
+          outcome: 'ok',
+          processed: 4,
+          total: 4,
+          updated: 3,
+          deferred: 1,
+          model: 'embed-a',
+          error: null,
+          startedAt: '2026-12-22T02:50:00.000Z',
+          finishedAt: '2026-12-22T02:50:10.000Z',
+        },
+      ],
+    })
+    const deferredOnly = merged.find((item) => item.id === 'bf-deferred-only')
+    const mixed = merged.find((item) => item.id === 'bf-mixed')
+    expect(deferredOnly?.summary).toBe('2 条已排入延迟重试')
+    expect(mixed?.summary).toBe('更新 3 条索引 · embed-a · 1 条已排入延迟重试')
+
+    // 兼容回退路径（recentRuns 为空）亦须保留 lastDeferredCount，不误报索引最新
+    const fallbackMerged = mergeTaskHistory(null, {
+      running: false,
+      processed: 0,
+      total: 0,
+      model: 'embed-a',
+      lastFinishedAt: '2026-12-22T03:05:00.000Z',
+      lastOutcome: 'ok',
+      lastUpdatedCount: 0,
+      lastDeferredCount: 2,
+      lastError: null,
+      recentRuns: [],
+    })
+    expect(fallbackMerged).toHaveLength(1)
+    expect(fallbackMerged[0]?.summary).toBe('2 条已排入延迟重试')
+  })
 })

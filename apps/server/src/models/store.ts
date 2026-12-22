@@ -70,7 +70,7 @@ export const DREAM_FAILED_COOLDOWN_SETTING_KEY = 'dream_failed_cooldown'
 export const DREAM_FAILED_COOLDOWN_MS = 6 * 3_600_000
 const DREAM_FAILED_COOLDOWN_MAX_ENTRIES = 500
 
-const MODEL_CATALOG_LOCK_KEY = 'kioku:model_catalog'
+export const MODEL_CATALOG_LOCK_KEY = 'kioku:model_catalog'
 const ALL_MODEL_SETTING_KEYS = [
   CHAT_LLM_SETTING_KEY,
   EMBEDDING_SETTING_KEY,
@@ -236,7 +236,7 @@ export function isSameOrigin(urlA: string, urlB: string): boolean {
   }
 }
 
-function normalizeBaseUrl(url: string): string {
+export function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '')
 }
 

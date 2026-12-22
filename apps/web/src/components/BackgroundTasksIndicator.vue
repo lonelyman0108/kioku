@@ -435,28 +435,26 @@ watch(
       lastSeenBackfillRunId.value = runKey
       void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
       if (bf.lastOutcome === 'cancelled') {
-        toast.add({
-          title:
-            bf.lastUpdatedCount > 0
-              ? tt('toastBackfillCancelledWithCount', { count: bf.lastUpdatedCount })
-              : tt('toastBackfillCancelled'),
-          color: 'neutral',
-        })
+        const title = bf.lastUpdatedCount
+          ? tt('toastBackfillCancelledWithCount', { count: bf.lastUpdatedCount })
+          : tt('toastBackfillCancelled')
+        toast.add({ title, color: 'neutral' })
       } else if (bf.lastOutcome === 'failed') {
-        toast.add({
-          title: bf.lastError
-            ? tt('toastBackfillFailedWithError', { error: bf.lastError })
-            : tt('toastBackfillFailed'),
-          color: 'error',
-        })
+        const title = bf.lastError
+          ? tt('toastBackfillFailedWithError', { error: bf.lastError })
+          : tt('toastBackfillFailed')
+        toast.add({ title, color: 'error' })
       } else if (bf.lastOutcome === 'ok') {
-        toast.add({
-          title:
-            bf.lastUpdatedCount > 0
-              ? tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
-              : tt('toastBackfillUpToDate'),
-          color: 'success',
-        })
+        const deferred = bf.lastDeferredCount ?? 0
+        const deferredOnly = bf.lastUpdatedCount === 0 && deferred > 0
+        const title = bf.lastUpdatedCount
+          ? deferred > 0
+            ? tt('toastBackfillDoneWithDeferred', { count: bf.lastUpdatedCount, deferred })
+            : tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
+          : deferredOnly
+            ? tt('toastBackfillDeferred', { count: deferred })
+            : tt('toastBackfillUpToDate')
+        toast.add({ title, color: deferredOnly ? 'neutral' : 'success' })
       }
     }
   },
@@ -527,11 +525,10 @@ async function startBackfill() {
   startingBackfill.value = true
   try {
     const res = await api.backfillEmbeddings()
+    const emptyKey =
+      res.status === 'already_running' ? 'toastBackfillAlreadyRunning' : 'toastBackfillUpToDate'
     toast.add({
-      title:
-        res.queued > 0
-          ? tt('toastBackfillStarted', { count: res.queued })
-          : tt('toastBackfillUpToDate'),
+      title: res.queued > 0 ? tt('toastBackfillStarted', { count: res.queued }) : tt(emptyKey),
       color: res.queued > 0 ? 'success' : 'neutral',
     })
     await Promise.all([

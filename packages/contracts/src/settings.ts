@@ -275,7 +275,11 @@ export const TestModelResponse = z.object({
 })
 export type TestModelResponse = z.infer<typeof TestModelResponse>
 
+export const RebuildEmbeddingsStatus = z.enum(['queued', 'up_to_date', 'already_running'])
+export type RebuildEmbeddingsStatus = z.infer<typeof RebuildEmbeddingsStatus>
+
 export const RebuildEmbeddingsResponse = z.object({
   queued: z.number().int(),
+  status: RebuildEmbeddingsStatus.optional(),
 })
 export type RebuildEmbeddingsResponse = z.infer<typeof RebuildEmbeddingsResponse>
