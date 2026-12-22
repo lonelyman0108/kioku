@@ -1826,4 +1826,390 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
     expect(partialOut.result.error).toContain('超时')
     expect(partialOut.result.abortedReason).toContain('超时')
   })
+
+  it('runCrossMemoryFunnel 普通全库巡检启用动态保底防饿死，定向与强制重整保持原线性顺序', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+    }
+    const fastConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-fast',
+      apiKey: null,
+    }
+
+    // 构造 4 组高相似查重簇 + 1 条带 2 个冲突目标的 reconcile + links + 超长全文常驻 boot_trim
+    const clusterRows: ReturnType<typeof makeEntryRow>[] = []
+    const vectorPairs: { entry_a: string; entry_b: string; sim: number }[] = []
+    const shortIds = [
+      'm-234ca2',
+      'm-234cb2',
+      'm-234ca3',
+      'm-234cb3',
+      'm-234ca4',
+      'm-234cb4',
+      'm-234ca5',
+      'm-234cb5',
+    ]
+    for (let g = 0; g < 4; g++) {
+      const a = makeEntryRow({
+        id: `86000000-0000-4000-8000-0000000000${g * 2 + 1}a`,
+        shortId: shortIds[g * 2]!,
+        projects: [`proj-${g}`],
+        content: `重复规范 A${g}`,
+        verifiedAt: new Date('2026-10-01T00:00:00.000Z'),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      })
+      const b = makeEntryRow({
+        id: `86000000-0000-4000-8000-0000000000${g * 2 + 2}b`,
+        shortId: shortIds[g * 2 + 1]!,
+        projects: [`proj-${g}`],
+        content: `重复规范 B${g}`,
+        verifiedAt: new Date('2026-10-01T00:00:00.000Z'),
+        createdAt: new Date('2026-10-01T00:00:00.000Z'),
+      })
+      clusterRows.push(a, b)
+      vectorPairs.push({ entry_a: a.id, entry_b: b.id, sim: 0.92 - g * 0.01 })
+    }
+
+    const recSeed = makeEntryRow({
+      id: '86000000-0000-4000-8000-000000000091',
+      shortId: 'm-234rs9',
+      projects: ['proj-rec'],
+      content: '最新网关端口已改为 8899。',
+      verifiedAt: new Date('2026-11-26T00:00:00.000Z'),
+      createdAt: new Date('2026-11-26T00:00:00.000Z'),
+    })
+    const recTarget1 = makeEntryRow({
+      id: '86000000-0000-4000-8000-000000000092',
+      shortId: 'm-234rt2',
+      projects: ['proj-rec'],
+      content: '旧网关端口 8800。',
+      verifiedAt: new Date('2026-10-10T00:00:00.000Z'),
+      createdAt: new Date('2026-10-10T00:00:00.000Z'),
+    })
+    const recTarget2 = makeEntryRow({
+      id: '86000000-0000-4000-8000-000000000093',
+      shortId: 'm-234rt3',
+      projects: ['proj-rec'],
+      content: '备用旧网关端口 8801。',
+      verifiedAt: new Date('2026-10-11T00:00:00.000Z'),
+      createdAt: new Date('2026-10-11T00:00:00.000Z'),
+    })
+    const oversizedPinned = makeEntryRow({
+      id: '86000000-0000-4000-8000-000000000094',
+      shortId: 'm-234bp9',
+      projects: ['proj-boot'],
+      isPinned: true,
+      bootMode: 'full',
+      content: '超长常驻参考手册内容。'.repeat(260),
+      verifiedAt: new Date('2026-10-02T00:00:00.000Z'),
+      createdAt: new Date('2026-10-02T00:00:00.000Z'),
+    })
+
+    // recSeed 与 recTarget1/recTarget2 中等相似（0.74/0.72）：同时产生 reconcile 与 links 候选
+    vectorPairs.push(
+      { entry_a: recSeed.id, entry_b: recTarget1.id, sim: 0.74 },
+      { entry_a: recSeed.id, entry_b: recTarget2.id, sim: 0.72 },
+    )
+
+    const { db, insertedSuggestions } = makeFakeFunnelDb({
+      allEntries: [...clusterRows, recSeed, recTarget1, recTarget2, oversizedPinned],
+      vectorPairs,
+    })
+
+    const observedStages: string[] = []
+    mockChatComplete.mockImplementation(async (_conn, _msgs, opts) => {
+      const subStage = String(opts?.callContext?.subStage ?? '')
+      observedStages.push(subStage)
+      if (subStage === 'reconcile_locate') {
+        return {
+          content: JSON.stringify({
+            conflicts: [
+              {
+                target_short_id: recTarget1.shortId,
+                section_heading: null,
+                conflict_reason: '端口 8800 已过期',
+              },
+              {
+                target_short_id: recTarget2.shortId,
+                section_heading: null,
+                conflict_reason: '端口 8801 已过期',
+              },
+            ],
+          }),
+          promptTokens: 80,
+          completionTokens: 30,
+        }
+      }
+      if (subStage === 'reconcile_patch') {
+        return {
+          content: JSON.stringify({
+            needed: true,
+            old_text: '旧网关端口 8800。',
+            new_text: '现行网关端口 8899。',
+            change_summary: '更新端口至 8899',
+            reason: `依据 ${recSeed.shortId} 更新`,
+          }),
+          promptTokens: 80,
+          completionTokens: 30,
+        }
+      }
+      return {
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 60,
+        completionTokens: 10,
+      }
+    })
+
+    const progressTicks: Array<{ processed: number; total: number }> = []
+    // maxCalls=5：四非空阶段保底和为 cluster(1)+reconcile(2)+links(1)+boot_trim(1)=5，自由额度 0
+    const fullOut = await runCrossMemoryFunnel(db, organizeConn, {
+      fastConn,
+      scope: 'full_corpus',
+      maxCalls: 5,
+      onProgress: (p) => progressTicks.push({ processed: p.processed, total: p.total }),
+    })
+
+    expect(fullOut.result.outcome).toBe('ok')
+    // 4 个非空阶段全部执行，reconcile 第二次 patch 受保底隔离未抢占 links/boot_trim
+    expect(observedStages).toEqual([
+      'cluster',
+      'reconcile_locate',
+      'reconcile_patch',
+      'links',
+      'boot_trim',
+    ])
+    expect(insertedSuggestions).toHaveLength(1)
+    expect(fullOut.scheduleSummary?.dynamicFloor).toBe(true)
+    expect(fullOut.scheduleSummary?.callsUsed).toBe(5)
+    expect(fullOut.scheduleSummary?.executedTasks).toBe(4)
+    expect(fullOut.scheduleSummary?.stages.cluster.executedTasks).toBe(1)
+    expect(fullOut.scheduleSummary?.stages.cluster.skippedByBudget).toBe(3)
+    expect(fullOut.scheduleSummary?.stages.reconcile.executedCalls).toBe(2)
+    expect(fullOut.scheduleSummary?.stages.links.executedTasks).toBe(1)
+    expect(fullOut.scheduleSummary?.stages.boot_trim.executedTasks).toBe(1)
+    expect(progressTicks.every((t) => t.processed <= t.total)).toBe(true)
+    expect(progressTicks.at(-1)).toEqual({ processed: 4, total: 4 })
+
+    // 对照：定向 + forceRegenerate（appliedOnly）关闭动态保底，严格按原线性优先级执行
+    vi.clearAllMocks()
+    mockDatabaseNow.mockResolvedValue(new Date('2026-11-27T01:00:00.000Z'))
+    const { db: targetedDb } = makeFakeFunnelDb({
+      allEntries: [...clusterRows, recSeed, recTarget1, recTarget2, oversizedPinned],
+      vectorPairs,
+    })
+    const targetedStages: string[] = []
+    mockChatComplete.mockImplementation(async (_conn, _msgs, opts) => {
+      targetedStages.push(String(opts?.callContext?.subStage ?? ''))
+      return {
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      }
+    })
+    const targetedOut = await runCrossMemoryFunnel(targetedDb, organizeConn, {
+      fastConn,
+      scope: 'full_corpus',
+      targetShortIds: [
+        clusterRows[0]!.shortId,
+        clusterRows[2]!.shortId,
+        clusterRows[4]!.shortId,
+        oversizedPinned.shortId,
+      ],
+      forceRegenerate: true,
+      maxCalls: 3,
+    })
+    expect(targetedOut.scheduleSummary?.dynamicFloor).toBe(false)
+    expect(targetedStages).toEqual(['cluster', 'cluster', 'cluster'])
+    expect(targetedOut.scheduleSummary?.stages.boot_trim.executedTasks).toBe(0)
+  })
+
+  it('runCrossMemoryFunnel 查重簇提交补链覆盖全部 links 时即时释放保底给 reconcile 第二次补丁并收敛进度', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+    }
+    const fastConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-fast',
+      apiKey: null,
+    }
+
+    // 1 对高相似簇（同时因同项目生成双向 links 任务）+ 1 条命中 2 冲突的 reconcile（不设同项目避免额外 links）
+    const cA = makeEntryRow({
+      id: '87000000-0000-4000-8000-000000000001',
+      shortId: 'm-234ka2',
+      projects: ['proj-k'],
+      content: '重复条目甲。',
+      verifiedAt: new Date('2026-10-01T00:00:00.000Z'),
+      createdAt: new Date('2026-10-01T00:00:00.000Z'),
+    })
+    const cB = makeEntryRow({
+      id: '87000000-0000-4000-8000-000000000002',
+      shortId: 'm-234kb2',
+      projects: ['proj-k'],
+      content: '重复条目乙。',
+      verifiedAt: new Date('2026-10-01T00:00:00.000Z'),
+      createdAt: new Date('2026-10-01T00:00:00.000Z'),
+    })
+    const rSeed = makeEntryRow({
+      id: '87000000-0000-4000-8000-000000000003',
+      shortId: 'm-234rs7',
+      projects: [],
+      content: '最新端口已改为 9900。',
+      verifiedAt: new Date('2026-11-26T00:00:00.000Z'),
+      createdAt: new Date('2026-11-26T00:00:00.000Z'),
+    })
+    const rT1 = makeEntryRow({
+      id: '87000000-0000-4000-8000-000000000004',
+      shortId: 'm-234rt7',
+      projects: [],
+      content: '旧端口 9800。',
+      verifiedAt: new Date('2026-10-10T00:00:00.000Z'),
+      createdAt: new Date('2026-10-10T00:00:00.000Z'),
+    })
+    const rT2 = makeEntryRow({
+      id: '87000000-0000-4000-8000-000000000005',
+      shortId: 'm-234rt8',
+      projects: [],
+      content: '备用旧端口 9801。',
+      verifiedAt: new Date('2026-10-11T00:00:00.000Z'),
+      createdAt: new Date('2026-10-11T00:00:00.000Z'),
+    })
+
+    // cA<->cB (0.91 -> cluster + 同项目生成 cA->cB & cB->cA 两条 links); rSeed->rT1/rT2 (0.67/0.66 -> 仅 reconcile，不进 links)
+    const vectorPairs = [
+      { entry_a: cA.id, entry_b: cB.id, sim: 0.91 },
+      { entry_a: rSeed.id, entry_b: rT1.id, sim: 0.67 },
+      { entry_a: rSeed.id, entry_b: rT2.id, sim: 0.66 },
+    ]
+    const { db, insertedSuggestions } = makeFakeFunnelDb({
+      allEntries: [cA, cB, rSeed, rT1, rT2],
+      vectorPairs,
+    })
+
+    const stages: string[] = []
+    let patchIdx = 0
+    mockChatComplete.mockImplementation(async (_conn, _msgs, opts) => {
+      const subStage = String(opts?.callContext?.subStage ?? '')
+      stages.push(subStage)
+      if (subStage === 'cluster') {
+        // 查重簇返回双向补链，一次性覆盖 cA->cB 与 cB->cA 两条待审 links 任务
+        return {
+          content: JSON.stringify({
+            suggestions: [
+              {
+                kind: 'link_entries',
+                target_short_ids: [cA.shortId],
+                links: [{ target_short_id: cB.shortId, relation: '互补' }],
+                reason: '互补关联',
+              },
+              {
+                kind: 'link_entries',
+                target_short_ids: [cB.shortId],
+                links: [{ target_short_id: cA.shortId, relation: '互补' }],
+                reason: '互补关联',
+              },
+            ],
+          }),
+          promptTokens: 60,
+          completionTokens: 40,
+        }
+      }
+      if (subStage === 'reconcile_locate') {
+        return {
+          content: JSON.stringify({
+            conflicts: [
+              {
+                target_short_id: rT1.shortId,
+                section_heading: null,
+                conflict_reason: '旧端口 9800 过期',
+              },
+              {
+                target_short_id: rT2.shortId,
+                section_heading: null,
+                conflict_reason: '备用端口 9801 过期',
+              },
+            ],
+          }),
+          promptTokens: 60,
+          completionTokens: 40,
+        }
+      }
+      patchIdx++
+      return {
+        content: JSON.stringify({
+          needed: true,
+          old_text: patchIdx === 1 ? '旧端口 9800。' : '备用旧端口 9801。',
+          new_text: patchIdx === 1 ? '现行端口 9900。' : '备用现行端口 9900。',
+          change_summary: '更新端口',
+          reason: `依据 ${rSeed.shortId} 更新`,
+        }),
+        promptTokens: 60,
+        completionTokens: 40,
+      }
+    })
+
+    // maxCalls=4：初始保底 cluster(1)+reconcile(2)+links(1)=4（自由=0）；
+    // cluster 覆盖全部 2 条 links 后释放保底，reconcile 必须跑满 2 次 patch（共 4/4 调用、4 条建议）
+    const ticks: Array<{ processed: number; total: number }> = []
+    const out = await runCrossMemoryFunnel(db, organizeConn, {
+      fastConn,
+      scope: 'full_corpus',
+      maxCalls: 4,
+      onProgress: (p) => ticks.push({ processed: p.processed, total: p.total }),
+    })
+
+    expect(out.result.outcome).toBe('ok')
+    expect(stages).toEqual(['cluster', 'reconcile_locate', 'reconcile_patch', 'reconcile_patch'])
+    expect(insertedSuggestions).toHaveLength(4)
+    expect(out.scheduleSummary?.callsUsed).toBe(4)
+    expect(out.scheduleSummary?.stages.links.skippedByCoverage).toBe(2)
+    expect(out.scheduleSummary?.stages.links.executedTasks).toBe(0)
+    expect(ticks.at(-1)).toEqual({ processed: 2, total: 2 })
+    for (let i = 1; i < ticks.length; i++) {
+      expect(ticks[i]!.total).toBeLessThanOrEqual(ticks[i - 1]!.total)
+    }
+
+    // 末尾覆盖跳过收敛：仅 1 个 cluster 覆盖全部 2 条 links（无 reconcile），结束进度必须收敛至 1/1 而非 1/3
+    vi.clearAllMocks()
+    mockDatabaseNow.mockResolvedValue(new Date('2026-11-27T01:00:00.000Z'))
+    const { db: tailDb } = makeFakeFunnelDb({
+      allEntries: [cA, cB],
+      vectorPairs: [{ entry_a: cA.id, entry_b: cB.id, sim: 0.91 }],
+    })
+    mockChatComplete.mockResolvedValueOnce({
+      content: JSON.stringify({
+        suggestions: [
+          {
+            kind: 'link_entries',
+            target_short_ids: [cA.shortId],
+            links: [{ target_short_id: cB.shortId, relation: '互补' }],
+            reason: '互补关联',
+          },
+          {
+            kind: 'link_entries',
+            target_short_ids: [cB.shortId],
+            links: [{ target_short_id: cA.shortId, relation: '互补' }],
+            reason: '互补关联',
+          },
+        ],
+      }),
+      promptTokens: 60,
+      completionTokens: 40,
+    })
+    const tailTicks: Array<{ processed: number; total: number }> = []
+    const tailOut = await runCrossMemoryFunnel(tailDb, organizeConn, {
+      fastConn,
+      scope: 'full_corpus',
+      maxCalls: 4,
+      onProgress: (p) => tailTicks.push({ processed: p.processed, total: p.total }),
+    })
+    expect(tailOut.result.outcome).toBe('ok')
+    expect(tailOut.scheduleSummary?.stages.links.skippedByCoverage).toBe(2)
+    expect(tailTicks.at(-1)).toEqual({ processed: 1, total: 1 })
+  })
 })
