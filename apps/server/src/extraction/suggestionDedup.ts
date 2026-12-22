@@ -224,6 +224,18 @@ export function mergeSecretWarnings(
   return merged.length ? merged : null
 }
 
+export function mergeSecretWarningsIfChanged(
+  existing: readonly DreamSecretWarning[] | null | undefined,
+  incoming: readonly DreamSecretWarning[] | null | undefined,
+): { changed: boolean; merged: DreamSecretWarning[] | null } {
+  const base = mergeSecretWarnings(null, existing)
+  const merged = mergeSecretWarnings(base, incoming)
+  return {
+    changed: JSON.stringify(base ?? null) !== JSON.stringify(merged ?? null),
+    merged,
+  }
+}
+
 // 查找簇内锚点指向同簇邻居的既有 pending update（同时兼容带版本与历史无版本区分符）
 export function findAnchorPendingUpdateId(
   pendingByFingerprint: ReadonlyMap<string, string>,
@@ -302,10 +314,10 @@ export interface LegacyHabitCandidate {
   rel: 'older' | 'newer'
 }
 
-// 依据成员历史事件时间线线性回放旧版 habit:<16hex> 候选向量，避免组合枚举同时覆盖任意混合升版
+// 依据成员最新历史事件倒序反向回放旧版 habit:<16hex> 候选向量，避免窗口截断丢失早期静止成员版本
 export function buildLegacyHabitCandidates(
   incomingPairs: readonly { key: string; ver: number }[],
-  historyEvents: readonly { entryId: string; version: number }[] = [],
+  recentHistoryDesc: readonly { entryId: string; version: number }[] = [],
 ): LegacyHabitCandidate[] {
   const candidates: LegacyHabitCandidate[] = []
   const seenVecKeys = new Set<string>()
@@ -322,17 +334,40 @@ export function buildLegacyHabitCandidates(
     }
   }
 
-  const state = new Map(incomingPairs.map((p) => [p.key, 1]))
-  tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: 1 })))
-
-  for (const ev of historyEvents) {
+  const keySet = new Set(incomingPairs.map((p) => p.key))
+  const validEvents: { id: string; version: number }[] = []
+  const maxVerById = new Map(incomingPairs.map((p) => [p.key, p.ver]))
+  for (const ev of recentHistoryDesc) {
     const id = ev.entryId.toLowerCase()
-    if (!state.has(id) || !Number.isInteger(ev.version) || ev.version < 1) continue
-    if (state.get(id) === ev.version) continue
-    state.set(id, ev.version)
-    tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: state.get(p.key)! })))
+    if (!keySet.has(id) || !Number.isInteger(ev.version) || ev.version < 1) continue
+    validEvents.push({ id, version: ev.version })
+    if (ev.version > maxVerById.get(id)!) maxVerById.set(id, ev.version)
   }
 
+  // 预计算每条事件对应的前序版本（同成员在倒序流中的下一条更早事件版本，缺省回退 version - 1）
+  const prevVersionForEvent = new Array<number>(validEvents.length)
+  const lastSeenOlderById = new Map<string, number>()
+  for (let i = validEvents.length - 1; i >= 0; i--) {
+    const ev = validEvents[i]!
+    const olderVer = lastSeenOlderById.get(ev.id)
+    prevVersionForEvent[i] =
+      olderVer !== undefined && olderVer < ev.version ? olderVer : Math.max(1, ev.version - 1)
+    lastSeenOlderById.set(ev.id, ev.version)
+  }
+
+  // 从各成员当前/最新已知版本出发沿事件倒序回退，每一步精确还原该次变更前的完整集群向量
+  const state = new Map(maxVerById)
+  tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: state.get(p.key)! })))
+  for (let i = 0; i < validEvents.length; i++) {
+    const ev = validEvents[i]!
+    const prevVer = prevVersionForEvent[i]!
+    if (state.get(ev.id)! > prevVer) {
+      state.set(ev.id, prevVer)
+      tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: state.get(p.key)! })))
+    }
+  }
+
+  tryAdd(incomingPairs.map((p) => ({ key: p.key, ver: 1 })))
   for (let i = 0; i < incomingPairs.length; i++) {
     if (incomingPairs[i]!.ver <= 1) continue
     tryAdd(

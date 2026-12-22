@@ -2824,7 +2824,7 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       .where(eq(dreamSuggestions.id, collCommit.insertedIds[0]!))
     expect(survivingColl).toEqual({ id: collCommit.insertedIds[0], status: 'pending' })
 
-    // 5. 升级前旧版习惯簇 [2,1] 混合版本升级至 [2,2] 时依据历史事件时间线精确淘汰旧 pending
+    // 5. 升级前旧版习惯簇超 200 条历史事件截断且多轴升版 [2,40,40,40,40,40] -> [2,41,41,40,40,40] 仍能通过倒序回放精确淘汰旧 pending
     const legacyHabTarget = (
       await svc.create(
         consoleScope,
@@ -2835,80 +2835,93 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       .select()
       .from(entries)
       .where(eq(entries.id, legacyHabTarget.id))
-    const [lHabEp1] = await database.db
-      .insert(entries)
-      .values({
-        shortId: 'm-hbc234',
-        kind: 'episode',
-        title: '旧习惯甲',
-        summary: '甲',
-        content: '偏好甲',
-        realms: ['work'],
-        envs: [],
-        projects: [],
-        runtimes: [],
-        topics: [],
-        searchTags: '',
-        version: 2,
-        dreamCheckedVersion: 1,
-      })
-      .returning()
-    const [lHabEp2] = await database.db
-      .insert(entries)
-      .values({
-        shortId: 'm-hbd234',
-        kind: 'episode',
-        title: '旧习惯乙',
-        summary: '乙',
-        content: '偏好乙',
-        realms: ['work'],
-        envs: [],
-        projects: [],
-        runtimes: [],
-        topics: [],
-        searchTags: '',
-        version: 2,
-        dreamCheckedVersion: 1,
-      })
-      .returning()
-    const t0 = new Date('2026-11-20T00:00:00.000Z')
-    const t1 = new Date('2026-11-20T01:00:00.000Z')
-    const t2 = new Date('2026-11-20T02:00:00.000Z')
-    const t3 = new Date('2026-11-20T03:00:00.000Z')
-    await database.db.insert(entryEvents).values([
-      {
-        entryId: lHabEp1!.id,
+    const truncSids = [
+      'm-hbc234',
+      'm-hbd234',
+      'm-hbe234',
+      'm-hbf234',
+      'm-hbg234',
+      'm-hbh234',
+    ] as const
+    const finalVers = [2, 41, 41, 40, 40, 40] as const
+    const oldVers = [2, 40, 40, 40, 40, 40] as const
+    const truncEps: (typeof entries.$inferSelect)[] = []
+    for (let i = 0; i < truncSids.length; i++) {
+      const [ep] = await database.db
+        .insert(entries)
+        .values({
+          shortId: truncSids[i]!,
+          kind: 'episode',
+          title: `旧习惯 ${i}`,
+          summary: `摘要 ${i}`,
+          content: `偏好 ${i}`,
+          realms: ['work'],
+          envs: [],
+          projects: [],
+          runtimes: [],
+          topics: [],
+          searchTags: '',
+          version: finalVers[i]!,
+          dreamCheckedVersion: 1,
+        })
+        .returning()
+      truncEps.push(ep!)
+    }
+    const baseTimeMs = new Date('2026-11-20T00:00:00.000Z').getTime()
+    let tick = 0
+    const nextTs = () => new Date(baseTimeMs + ++tick * 1_000)
+    const truncEvents: (typeof entryEvents.$inferInsert)[] = []
+    // 成员 0 早早停在第二版（位于 200 条截断窗口之外），其余 5 个成员逐步升至 40 版，随后成员 1、2 双轴升至 41 版（总计超 204 条事件）
+    for (const ep of truncEps) {
+      truncEvents.push({
+        entryId: ep.id,
         eventType: 'create',
         actor: 'extraction',
         snapshot: { realms: ['work'], version: 1 } as never,
-        createdAt: t0,
-      },
+        createdAt: nextTs(),
+      })
+    }
+    truncEvents.push({
+      entryId: truncEps[0]!.id,
+      eventType: 'update',
+      actor: 'extraction',
+      snapshot: { realms: ['work'], version: 2 } as never,
+      createdAt: nextTs(),
+    })
+    for (let ver = 2; ver <= 40; ver++) {
+      for (let m = 1; m < truncEps.length; m++) {
+        truncEvents.push({
+          entryId: truncEps[m]!.id,
+          eventType: 'update',
+          actor: 'extraction',
+          snapshot: { realms: ['work'], version: ver } as never,
+          createdAt: nextTs(),
+        })
+      }
+    }
+    const legacyCreatedAt = nextTs()
+    truncEvents.push(
       {
-        entryId: lHabEp2!.id,
-        eventType: 'create',
-        actor: 'extraction',
-        snapshot: { realms: ['work'], version: 1 } as never,
-        createdAt: t0,
-      },
-      {
-        entryId: lHabEp1!.id,
+        entryId: truncEps[1]!.id,
         eventType: 'update',
         actor: 'extraction',
-        snapshot: { realms: ['work'], version: 2 } as never,
-        createdAt: t1,
+        snapshot: { realms: ['work'], version: 41 } as never,
+        createdAt: nextTs(),
       },
       {
-        entryId: lHabEp2!.id,
+        entryId: truncEps[2]!.id,
         eventType: 'update',
         actor: 'extraction',
-        snapshot: { realms: ['work'], version: 2 } as never,
-        createdAt: t3,
+        snapshot: { realms: ['work'], version: 41 } as never,
+        createdAt: nextTs(),
       },
-    ])
-    const legacyMixedDisc = habitClusterDiscriminator([
-      { id: lHabEp1!.id, version: 2 },
-      { id: lHabEp2!.id, version: 1 },
-    ])
+    )
+    expect(truncEvents.length).toBeGreaterThan(203)
+    await database.db.insert(entryEvents).values(truncEvents)
+
+    const legacyMixedDisc = habitClusterDiscriminator(
+      truncEps.map((ep, i) => ({ id: ep.id, version: oldVers[i]! })),
+    )
     const legacyMixedFp = suggestionFingerprint(
       'update',
       [legacyHabTarget.id],
@@ -2922,24 +2935,23 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
         entryIds: [legacyHabTarget.id],
         entryVersions: [1],
         proposedTitle: legacyHabTarget.title,
-        proposedContent: '旧版混合版本建议。',
+        proposedContent: '旧版截断混合建议。',
         reason: '旧习惯簇',
         fingerprint: legacyMixedFp,
         status: 'pending',
-        createdAt: t2,
+        createdAt: legacyCreatedAt,
       })
       .returning()
     const upgradedHabProps = filterHabitCrossProposals(
-      [{ ...baseUpdate, entryIds: [legacyHabTarget.id], proposedContent: '新版双二版建议。' }],
+      [{ ...baseUpdate, entryIds: [legacyHabTarget.id], proposedContent: '新版双轴升版建议。' }],
       new Map([
         [legacyHabTargetRow!.id, legacyHabTargetRow!],
-        [lHabEp1!.id, lHabEp1!],
-        [lHabEp2!.id, lHabEp2!],
+        ...truncEps.map((ep) => [ep.id, ep] as const),
       ]),
       ['work'],
-      habitClusterDiscriminator([lHabEp1!, lHabEp2!]),
+      habitClusterDiscriminator(truncEps),
       2,
-      [lHabEp1!, lHabEp2!],
+      truncEps,
     )
     expect(
       (
@@ -2964,17 +2976,18 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
           sql`${legacyHabTarget.id}::uuid = any(entry_ids)`,
         ),
       )
-    expect(pendingLegacyHab).toEqual([{ content: '新版双二版建议。' }])
+    expect(pendingLegacyHab).toEqual([{ content: '新版双轴升版建议。' }])
 
-    // 6. 同批同指纹 adjust_boot_mode 去重合并 secretWarnings，批量快批返回 unsafe_for_batch
+    // 6. 同批与跨批同指纹 adjust_boot_mode 均合并 secretWarnings，批量快批返回 unsafe_for_batch
     const bootWarnDoc = (
       await svc.create(consoleScope, entryInput({ title: '同批告警去重目标', content: '正文。' }))
     ).entry
     const makeBootProp = (
+      targetId: string,
       secretWarnings: { label: string; location?: string }[] | null,
     ): ParsedDreamProposal => ({
       kind: 'adjust_boot_mode',
-      entryIds: [bootWarnDoc.id],
+      entryIds: [targetId],
       keepId: null,
       proposedTitle: null,
       proposedSummary: null,
@@ -2995,7 +3008,10 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     })
     const bootCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
       watermarkRows: [],
-      proposals: [makeBootProp(null), makeBootProp([{ label: 'API Key', location: '## 凭据' }])],
+      proposals: [
+        makeBootProp(bootWarnDoc.id, null),
+        makeBootProp(bootWarnDoc.id, [{ label: 'API Key', location: '## 凭据' }]),
+      ],
       rowById: new Map([[bootWarnDoc.id, { id: bootWarnDoc.id, version: 1 }]]),
     })
     expect(bootCommit.insertedIds).toHaveLength(1)
@@ -3004,6 +3020,35 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     })
     expect(bootBatchRes.failedCount).toBe(1)
     expect(bootBatchRes.results[0]?.code).toBe('unsafe_for_batch')
+
+    // 跨批次：已落库无告警同指纹 pending，后续普通重跑带新告警时原位补录告警并拦截批量快批
+    const crossBootDoc = (
+      await svc.create(consoleScope, entryInput({ title: '跨批告警补录目标', content: '正文。' }))
+    ).entry
+    const crossBootMap = new Map([[crossBootDoc.id, { id: crossBootDoc.id, version: 1 }]])
+    const firstCrossBoot = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeBootProp(crossBootDoc.id, null)],
+      rowById: crossBootMap,
+    })
+    expect(firstCrossBoot.insertedIds).toHaveLength(1)
+    const crossBootSugId = firstCrossBoot.insertedIds[0]!
+    const secondCrossBoot = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeBootProp(crossBootDoc.id, [{ label: 'Token', location: '## 认证' }])],
+      rowById: crossBootMap,
+    })
+    expect(secondCrossBoot.insertedIds).toHaveLength(0)
+    const [crossBootAfter] = await database.db
+      .select({ warnings: dreamSuggestions.secretWarnings })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, crossBootSugId))
+    expect(crossBootAfter?.warnings).toEqual([{ label: 'Token', location: '## 认证' }])
+    const crossBootBatchRes = await svc.applySuggestionsBatch({
+      items: [{ id: crossBootSugId }],
+    })
+    expect(crossBootBatchRes.failedCount).toBe(1)
+    expect(crossBootBatchRes.results[0]?.code).toBe('unsafe_for_batch')
 
     // 7. 升级前已处于第二版的正式来源：未变时历史无版本驳回继续生效，升至第三版后正常放行
     const legacyV2Src = (
@@ -3078,40 +3123,87 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
     )
     expect(ver3InsertedId).toBeTruthy()
 
-    // 8. 习惯簇归一化保留并去重已有簇外 sourceRefs，簇外正式来源提交前漂移时拦截写入
+    // 8. 习惯簇归一化保留并去重已有簇外 sourceRefs：未漂移对照组可成功写入，漂移后拦截写入
+    const extraTargetOk = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '簇外来源未漂移对照目标', content: '正文。', realms: ['work'] }),
+      )
+    ).entry
+    const extraTargetDrift = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '簇外来源漂移拦截目标', content: '正文。', realms: ['work'] }),
+      )
+    ).entry
+    const [extraTargetOkRow] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, extraTargetOk.id))
+    const [extraTargetDriftRow] = await database.db
+      .select()
+      .from(entries)
+      .where(eq(entries.id, extraTargetDrift.id))
     const extraRefDoc = (
       await svc.create(
         consoleScope,
         entryInput({ title: '簇外引用正式记忆', content: '初始。', realms: ['work'] }),
       )
     ).entry
-    const habWithExtra = filterHabitCrossProposals(
+    const habPair = [truncEps[0]!, truncEps[1]!]
+    const habWithExtraOk = filterHabitCrossProposals(
       [
         {
           ...baseUpdate,
-          entryIds: [legacyHabTarget.id],
-          proposedContent: '含簇外来源的习惯修订。',
+          entryIds: [extraTargetOk.id],
+          proposedContent: '含簇外来源未漂移修订。',
           sourceRefs: [{ id: extraRefDoc.id, version: 1 }],
         },
       ],
       new Map([
-        [legacyHabTargetRow!.id, legacyHabTargetRow!],
-        [lHabEp1!.id, lHabEp1!],
-        [lHabEp2!.id, lHabEp2!],
+        [extraTargetOkRow!.id, extraTargetOkRow!],
+        [habPair[0]!.id, habPair[0]!],
+        [habPair[1]!.id, habPair[1]!],
       ]),
       ['work'],
-      habitClusterDiscriminator([lHabEp1!, lHabEp2!]),
+      habitClusterDiscriminator(habPair),
       2,
-      [lHabEp1!, lHabEp2!],
+      habPair,
     )
-    expect(habWithExtra[0]?.sourceRefs?.map((r) => r.id).sort()).toEqual(
-      [extraRefDoc.id, lHabEp1!.id, lHabEp2!.id].sort(),
+    expect(habWithExtraOk[0]?.sourceRefs?.map((r) => r.id).sort()).toEqual(
+      [extraRefDoc.id, habPair[0]!.id, habPair[1]!.id].sort(),
+    )
+    const okExtraCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: habWithExtraOk,
+      rowById: new Map([[extraTargetOk.id, { id: extraTargetOk.id, version: 1 }]]),
+    })
+    expect(okExtraCommit.insertedIds).toHaveLength(1)
+
+    const habWithExtraDrift = filterHabitCrossProposals(
+      [
+        {
+          ...baseUpdate,
+          entryIds: [extraTargetDrift.id],
+          proposedContent: '含簇外来源漂移修订。',
+          sourceRefs: [{ id: extraRefDoc.id, version: 1 }],
+        },
+      ],
+      new Map([
+        [extraTargetDriftRow!.id, extraTargetDriftRow!],
+        [habPair[0]!.id, habPair[0]!],
+        [habPair[1]!.id, habPair[1]!],
+      ]),
+      ['work'],
+      habitClusterDiscriminator(habPair),
+      2,
+      habPair,
     )
     await svc.update(consoleScope, extraRefDoc.shortId, { content: '簇外引用已漂移。' })
     const driftedExtraCommit = await commitDreamBatchProposalsAndWatermarks(database.db, {
       watermarkRows: [],
-      proposals: habWithExtra,
-      rowById: new Map([[legacyHabTarget.id, { id: legacyHabTarget.id, version: 1 }]]),
+      proposals: habWithExtraDrift,
+      rowById: new Map([[extraTargetDrift.id, { id: extraTargetDrift.id, version: 1 }]]),
     })
     expect(driftedExtraCommit.insertedIds).toHaveLength(0)
   })

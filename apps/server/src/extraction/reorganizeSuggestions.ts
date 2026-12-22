@@ -26,6 +26,7 @@ import {
   MAX_MERGED_REASON_CHARS,
   mergeProposedLinks,
   mergeSecretWarnings,
+  mergeSecretWarningsIfChanged,
   mergeSuggestionReasons,
   parseMultiSourceDisc,
   parseVersionedFromDisc,
@@ -299,10 +300,8 @@ export async function insertDreamProposalInLockedTx(
       )
       if (!merged.length) return null
 
-      const existingWarnings = mergeSecretWarnings(null, existingPending.secretWarnings)
-      const mergedSecretWarnings = mergeSecretWarnings(existingWarnings, prop.secretWarnings)
-      const warningsChanged =
-        JSON.stringify(existingWarnings ?? null) !== JSON.stringify(mergedSecretWarnings ?? null)
+      const { changed: warningsChanged, merged: mergedSecretWarnings } =
+        mergeSecretWarningsIfChanged(existingPending.secretWarnings, prop.secretWarnings)
       if (!addedAny) {
         if (warningsChanged) {
           await tx
@@ -448,6 +447,7 @@ export async function insertDreamProposalInLockedTx(
       entryIds: dreamSuggestions.entryIds,
       entryVersions: dreamSuggestions.entryVersions,
       fingerprint: dreamSuggestions.fingerprint,
+      secretWarnings: dreamSuggestions.secretWarnings,
       createdAt: dreamSuggestions.createdAt,
     })
     .from(dreamSuggestions)
@@ -484,21 +484,40 @@ export async function insertDreamProposalInLockedTx(
   }
 
   const sameFpIdSet = new Set(sameFpRows.map((r) => r.id))
-  const deleteSameFpIds: string[] = []
+  const keptPendingRows: typeof sameFpRows = []
+  let blockedByRejected = false
   for (const row of sameFpRows) {
     if (row.status === 'applied') return null
     if (row.status === 'pending') {
-      if (row.priority > incomingPriority) return null
-      if (row.priority < incomingPriority || forceRegenerate) {
-        deleteSameFpIds.push(row.id)
-      } else {
-        return null
+      if (
+        row.priority > incomingPriority ||
+        (row.priority === incomingPriority && !forceRegenerate)
+      ) {
+        keptPendingRows.push(row)
       }
-    } else {
-      if (!forceRegenerate) return null
-      deleteSameFpIds.push(row.id)
+    } else if (!forceRegenerate) {
+      blockedByRejected = true
     }
   }
+  if (keptPendingRows.length > 0) {
+    if (prop.secretWarnings?.length) {
+      for (const row of keptPendingRows) {
+        const { changed, merged } = mergeSecretWarningsIfChanged(
+          row.secretWarnings,
+          prop.secretWarnings,
+        )
+        if (changed) {
+          await tx
+            .update(dreamSuggestions)
+            .set({ secretWarnings: merged })
+            .where(eq(dreamSuggestions.id, row.id))
+        }
+      }
+    }
+    return null
+  }
+  if (blockedByRejected) return null
+  const deleteSameFpIds = sameFpRows.map((r) => r.id)
 
   // 同目标互斥建议统一在删除/淘汰前完成版本单调性与高优先级裁决，避免被拒绝写入提前改动库内记录
   let supersededIds: string[] = []
@@ -528,10 +547,7 @@ export async function insertDreamProposalInLockedTx(
           )
           .orderBy(desc(entryEvents.createdAt), desc(entryEvents.id))
           .limit(LEGACY_HABIT_HISTORY_LIMIT)
-        legacyHabitCandidates = buildLegacyHabitCandidates(
-          incomingMulti.pairs,
-          recentHistoryDesc.reverse(),
-        )
+        legacyHabitCandidates = buildLegacyHabitCandidates(incomingMulti.pairs, recentHistoryDesc)
       }
       for (const row of remainingPending) {
         const rel = classifySameSourceUpdate(row, prop.actionDiscriminator, {
