@@ -7,6 +7,7 @@
 ## 工作方式
 
 - 只在分支或 worktree 上工作，分支名 `<type>/<slug>`；用 `scripts/pr.sh` 开 PR，**不直接提交或推送 main**。原因：main 受保护，PR 是唯一经过门禁的入口。
+- 跨多子任务的大需求/长改造，**不得将子 PR 逐个直接合入 `main`**：先基于 `main` 创建一条集成特性分支并开一个指向 `main` 的总 PR（可先标 Draft），其余子 PR 一律用 `scripts/pr.sh --base <集成分支> --no-merge` 合入该集成分支（或直接在该总 PR 分支上追加提交），待整体验收与审查通过后再将总 PR 一次合入 `main`。原因：避免未完成的大需求半成品污染主分支历史，并防止滚动 `edge` 镜像提前发布半成品。
 - 提交与 PR 标题：`<emoji> <type>(<scope>): <中文主题>`，首行 ≤ 72 字符；类型表见 CONTRIBUTING.md「提交规范」。钩子会拦下不合规的提交。
 - **不加任何署名 trailer**（包括 agent 自身署名、`Signed-off-by` 等）。原因：规范禁止 AI/工具署名与评审 trailer，钩子与 CI 两道都拦（钩子仅放行标准格式的人类协作 `Co-authored-by`）。
 - 注释只讲代码本身，不写需求号、阶段号、验收号这类流程编号；这些编号只留在 `docs/` 的过程文档。`scripts/lint/comments.sh` 会检查。
