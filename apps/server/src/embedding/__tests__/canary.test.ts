@@ -340,7 +340,7 @@ describe('嵌入端点金丝雀余弦校验与清库裁决', () => {
       }),
     ).toEqual({
       action: 'purge',
-      keepModel: null,
+      keepModel: 'embed-a',
       triggerBackfill: true,
       reason: 'enabled',
     })

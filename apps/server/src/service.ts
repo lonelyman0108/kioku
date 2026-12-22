@@ -116,7 +116,7 @@ export async function startService(
       }),
     )
     jobs = started
-    void started.enqueueBackfill({ rescanOnConflict: true })
+    void started.enqueueBackfill()
 
     const app = createApp({
       db: database.db,

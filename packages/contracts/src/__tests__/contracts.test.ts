@@ -148,17 +148,13 @@ describe('wire-compatible contracts', () => {
       mode: 'exact',
       limit: 50,
       offset: 5000,
-      includeEpisodes: true,
     })
     expect(recallExact).toMatchObject({
       query: 'legacy.example.com',
       mode: 'exact',
       limit: 50,
       offset: 5000,
-      includeEpisodes: true,
     })
-    expect(RecallRequest.parse({ query: 'docker' }).includeEpisodes).toBeUndefined()
-    expect(RecallRequest.safeParse({ query: 'docker', includeEpisodes: 'yes' }).success).toBe(false)
     expect(RecallRequest.safeParse({ query: 'docker', mode: 'exact', offset: -1 }).success).toBe(
       false,
     )

@@ -640,7 +640,7 @@ describe('整理、抽取与随手记提示词三语本地化', () => {
       expect(result.createdShortId).toBe('m-234ep1')
       const [, messages] = mockChatComplete.mock.calls.at(-1) as [unknown, ChatMessage[]]
       if (locale === 'en') {
-        expect(messages[0]?.content).toContain('coding and personal assistant session summarizer')
+        expect(messages[0]?.content).toContain('coding session summarizer')
         expect(messages[0]?.content).not.toMatch(/[\u4e00-\u9fff]/)
       } else {
         expect(messages[0]?.content).toContain('繁體中文')

@@ -1,5 +1,5 @@
 import { TRASH_RETENTION_DAYS } from '@kioku/contracts'
-import { and, asc, eq, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 
 import { momentSql } from '../access/scope'
 import { AUDIT_LOG_RETENTION_DAYS } from '../audit/service'
@@ -18,15 +18,6 @@ import {
 } from '../db/schema'
 import { pruneIdleTurnBuffers, type BufferedBucket } from '../extraction/buffer'
 import type { ServerLogger } from '../http/logger'
-import {
-  invalidateCollateralPendingSuggestionsInTx,
-  lockEntriesAsc,
-  lockSuggestionsAndVerifyPreLock,
-  LockSetDriftError,
-  preReadOverlappingPendingEntryIds,
-  pruneStaleManualCheckedEpisodeVersions,
-  withRetryOnLockSetDrift,
-} from '../memory/suggestionLocking'
 import {
   DREAM_FAILED_COOLDOWN_SETTING_KEY,
   isModelSlotEnabled,
@@ -117,111 +108,87 @@ async function purgeExpiredModelCallLogs(db: Db): Promise<{ logs: number; daily:
   return { logs: deletedLogs, daily: [...deletedDailyRows].length }
 }
 
-// 严格按全局无环锁序清理回收站超期词条：无锁预读 -> entries.id ASC 锁齐 -> dream_suggestions.id ASC 锁并复验 -> 物理删除建议并回退存活摘要水位 -> 物理删除词条
+// 严格按全局无环锁序清理回收站超期词条：先按 entries.id ASC 锁待清理行 -> 按 dream_suggestions.id ASC 锁并物理删除引用它们的 pending 建议（禁标 rejected）-> 物理删除词条
 async function cleanupExpiredTrashEntries(
   db: Db,
 ): Promise<{ purgedEntries: number; deletedSuggestions: number }> {
-  return withRetryOnLockSetDrift(db, async (tx, now) => {
+  return withTx(db, async (tx, now) => {
     const nowRef = momentSql(now)
-    const candidateRows = await tx.execute<{ id: string }>(sql`
+    const lockedEntries = await tx.execute<{ id: string }>(sql`
       select e.id::text as id
       from entries e
       where e.deleted_at is not null
         and e.deleted_at < ${nowRef} - make_interval(days => ${TRASH_RETENTION_DAYS}::int)
       order by e.id asc
+      for update of e
     `)
-    const candidateIds = [...candidateRows].map((r) => r.id)
-    if (!candidateIds.length) return { purgedEntries: 0, deletedSuggestions: 0 }
 
-    const collateralIds = await preReadOverlappingPendingEntryIds(tx, candidateIds)
-    const { prelockedIds, byId } = await lockEntriesAsc(tx, [...candidateIds, ...collateralIds])
-    const cutoffMs = now.getTime() - TRASH_RETENTION_DAYS * 86_400_000
-    const purgeIds = candidateIds.filter((id) => {
-      const row = byId.get(id)
-      return row !== undefined && row.deletedAt !== null && row.deletedAt.getTime() < cutoffMs
-    })
+    const purgeIds = [...lockedEntries].map((r) => r.id)
     if (!purgeIds.length) return { purgedEntries: 0, deletedSuggestions: 0 }
 
-    const { overlappingPending } = await lockSuggestionsAndVerifyPreLock(tx, {
-      invalidatedEntryIds: purgeIds,
-      prelockedEntryIds: prelockedIds,
-    })
-    const { deletedSuggestionCount } = await invalidateCollateralPendingSuggestionsInTx(tx, now, {
-      invalidatedEntryIds: purgeIds,
-      overlappingPending,
-      lockedEntriesById: byId,
-      deleteAllOverlapping: true,
-    })
+    const purgeIdArray = uuidArrayParam(purgeIds)
+    const lockedSuggestions = await tx.execute<{ id: string }>(sql`
+      select id::text as id
+      from dream_suggestions
+      where status = 'pending'
+        and entry_ids && ${purgeIdArray}
+      order by id asc
+      for update
+    `)
+    const suggestionIds = [...lockedSuggestions].map((r) => r.id)
 
-    await tx.delete(entries).where(sql`${entries.id} = any(${uuidArrayParam(purgeIds)})`)
+    if (suggestionIds.length) {
+      await tx
+        .delete(dreamSuggestions)
+        .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(suggestionIds)})`)
+    }
+
+    await tx.delete(entries).where(sql`${entries.id} = any(${purgeIdArray})`)
 
     return {
       purgedEntries: purgeIds.length,
-      deletedSuggestions: deletedSuggestionCount,
+      deletedSuggestions: suggestionIds.length,
     }
   })
 }
 
-// 兜底清理引用已物理删除词条的残留 pending 建议（先按 entries.id ASC 锁存活成员再锁建议，回退存活摘要水位）
+// 兜底清理引用已物理删除词条的残留 pending 建议（仅清理 entries 中已不存在的行，回收站软删可恢复期内保持 target_deleted 语义）
 async function cleanupOrphanedPendingSuggestions(db: Db): Promise<number> {
-  return withRetryOnLockSetDrift(db, async (tx, now) => {
-    const orphanCondition = and(
-      eq(dreamSuggestions.status, 'pending'),
-      sql`exists (
-        select 1
-        from unnest(${dreamSuggestions.entryIds}) as eid(entry_id)
-        where not exists (
-          select 1 from ${entries} e where e.id = eid.entry_id
+  return db.transaction(async (tx) => {
+    const locked = await tx.execute<{ id: string }>(sql`
+      select ds.id::text as id
+      from dream_suggestions ds
+      where ds.status = 'pending'
+        and exists (
+          select 1
+          from unnest(ds.entry_ids) as eid(entry_id)
+          where not exists (
+            select 1 from entries e where e.id = eid.entry_id
+          )
         )
-      )`,
-    )
-    const candidates = await tx
-      .select({ id: dreamSuggestions.id, entryIds: dreamSuggestions.entryIds })
-      .from(dreamSuggestions)
-      .where(orphanCondition)
-      .orderBy(asc(dreamSuggestions.id))
-    if (!candidates.length) return 0
+      order by ds.id asc
+      for update of ds
+    `)
+    const ids = [...locked].map((r) => r.id)
+    if (!ids.length) return 0
 
-    const candidateEntryIds = [...new Set(candidates.flatMap((r) => r.entryIds))]
-    const { prelockedIds, byId } = await lockEntriesAsc(tx, candidateEntryIds)
-    const lockedRows = await tx
-      .select()
-      .from(dreamSuggestions)
-      .where(orphanCondition)
-      .orderBy(asc(dreamSuggestions.id))
-      .for('update')
-    if (!lockedRows.length) return 0
-
-    const missingIds: string[] = []
-    for (const row of lockedRows) {
-      for (const eid of row.entryIds) {
-        if (!prelockedIds.has(eid)) {
-          throw new LockSetDriftError()
-        }
-        if (!byId.has(eid)) {
-          missingIds.push(eid)
-        }
-      }
-    }
-
-    const { deletedSuggestionCount } = await invalidateCollateralPendingSuggestionsInTx(tx, now, {
-      invalidatedEntryIds: [...new Set(missingIds)],
-      overlappingPending: lockedRows,
-      lockedEntriesById: byId,
-      deleteAllOverlapping: true,
-    })
-    return deletedSuggestionCount
+    await tx
+      .delete(dreamSuggestions)
+      .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(ids)})`)
+    return ids.length
   })
 }
 
-// 严格按全局无环锁序清理过期会话摘要：无锁预读 -> entries.id ASC 锁齐 -> dream_suggestions.id ASC 锁并复验 -> 物理删除建议并回退存活摘要水位 -> 清信号向量 -> 满 30 天物理删除
+// 严格按全局无环锁序清理过期会话摘要：仅锁待处理摘要 -> 锁并物理删除引用它们的 pending 建议（禁标 rejected）-> 清信号向量 -> 满 30 天物理删除
 async function cleanupExpiredEpisodes(
   db: Db,
 ): Promise<{ purgedEpisodes: number; deletedSuggestions: number }> {
-  return withRetryOnLockSetDrift(db, async (tx, now) => {
+  return withTx(db, async (tx, now) => {
     const nowRef = momentSql(now)
-    const candidateEpisodes = await tx.execute<{ id: string }>(sql`
-      select e.id::text as id
+    const lockedEpisodes = await tx.execute<{ id: string; should_purge: boolean }>(sql`
+      select
+        e.id::text as id,
+        (e.valid_to < ${nowRef} - make_interval(days => ${EXPIRED_EPISODE_PURGE_DAYS}::int)) as should_purge
       from entries e
       where e.kind = 'episode'
         and e.deleted_at is null
@@ -237,40 +204,32 @@ async function cleanupExpiredEpisodes(
           )
         )
       order by e.id asc
+      for update of e
     `)
 
-    const candidateIds = [...candidateEpisodes].map((r) => r.id)
-    if (!candidateIds.length) return { purgedEpisodes: 0, deletedSuggestions: 0 }
+    const rows = [...lockedEpisodes]
+    if (!rows.length) return { purgedEpisodes: 0, deletedSuggestions: 0 }
 
-    const collateralIds = await preReadOverlappingPendingEntryIds(tx, candidateIds)
-    const { prelockedIds, byId } = await lockEntriesAsc(tx, [...candidateIds, ...collateralIds])
-
-    const purgeCutoffMs = now.getTime() - EXPIRED_EPISODE_PURGE_DAYS * 86_400_000
-    const expiredIds: string[] = []
-    const purgeIds: string[] = []
-    for (const id of candidateIds) {
-      const row = byId.get(id)
-      if (!row || row.kind !== 'episode' || row.deletedAt !== null) continue
-      if (row.validTo === null || row.validTo.getTime() > now.getTime()) continue
-      expiredIds.push(id)
-      if (row.validTo.getTime() < purgeCutoffMs) {
-        purgeIds.push(id)
-      }
-    }
-    if (!expiredIds.length) return { purgedEpisodes: 0, deletedSuggestions: 0 }
-
-    const { overlappingPending } = await lockSuggestionsAndVerifyPreLock(tx, {
-      invalidatedEntryIds: expiredIds,
-      prelockedEntryIds: prelockedIds,
-    })
-    const { deletedSuggestionCount } = await invalidateCollateralPendingSuggestionsInTx(tx, now, {
-      invalidatedEntryIds: expiredIds,
-      overlappingPending,
-      lockedEntriesById: byId,
-      deleteAllOverlapping: true,
-    })
-
+    const expiredIds = rows.map((r) => r.id)
+    const purgeIds = rows.filter((r) => r.should_purge).map((r) => r.id)
     const expiredIdArray = uuidArrayParam(expiredIds)
+
+    const lockedSuggestions = await tx.execute<{ id: string }>(sql`
+      select id::text as id
+      from dream_suggestions
+      where status = 'pending'
+        and entry_ids && ${expiredIdArray}
+      order by id asc
+      for update
+    `)
+    const suggestionIds = [...lockedSuggestions].map((r) => r.id)
+
+    if (suggestionIds.length) {
+      await tx
+        .delete(dreamSuggestions)
+        .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(suggestionIds)})`)
+    }
+
     await tx.delete(entryEmbeddings).where(sql`${entryEmbeddings.entryId} = any(${expiredIdArray})`)
 
     if (purgeIds.length) {
@@ -279,7 +238,7 @@ async function cleanupExpiredEpisodes(
 
     return {
       purgedEpisodes: purgeIds.length,
-      deletedSuggestions: deletedSuggestionCount,
+      deletedSuggestions: suggestionIds.length,
     }
   })
 }
@@ -350,90 +309,70 @@ async function pruneExpiredDreamFailedCooldown(db: Db): Promise<number> {
 
 // 清理已处理历史建议：applied 满 30 天物理删除；rejected 满 30 天清空大文本载荷保留轻量指纹墓碑防复活，满 180 天后物理删除
 async function cleanupDecidedSuggestions(db: Db): Promise<{ deleted: number; compacted: number }> {
-  return withTx(db, async (tx) => {
-    const deleteCond = and(
-      isNotNull(dreamSuggestions.decidedAt),
-      or(
-        and(
-          eq(dreamSuggestions.status, 'applied'),
-          lt(
-            dreamSuggestions.decidedAt,
-            sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
+  const deleted = await db
+    .delete(dreamSuggestions)
+    .where(
+      and(
+        isNotNull(dreamSuggestions.decidedAt),
+        or(
+          and(
+            eq(dreamSuggestions.status, 'applied'),
+            lt(
+              dreamSuggestions.decidedAt,
+              sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
+            ),
           ),
-        ),
-        and(
-          eq(dreamSuggestions.status, 'rejected'),
-          lt(
-            dreamSuggestions.decidedAt,
-            sql`now() - make_interval(days => ${REJECTED_TOMBSTONE_RETENTION_DAYS}::int)`,
+          and(
+            eq(dreamSuggestions.status, 'rejected'),
+            lt(
+              dreamSuggestions.decidedAt,
+              sql`now() - make_interval(days => ${REJECTED_TOMBSTONE_RETENTION_DAYS}::int)`,
+            ),
           ),
         ),
       ),
     )
-    const compactCond = and(
-      eq(dreamSuggestions.status, 'rejected'),
-      isNotNull(dreamSuggestions.decidedAt),
-      lt(
-        dreamSuggestions.decidedAt,
-        sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
-      ),
-      or(
-        isNotNull(dreamSuggestions.proposedTitle),
-        isNotNull(dreamSuggestions.proposedSummary),
-        isNotNull(dreamSuggestions.proposedContent),
-        isNotNull(dreamSuggestions.proposedDisclosure),
-        isNotNull(dreamSuggestions.proposedChangeSummary),
-        isNotNull(dreamSuggestions.archivedNotes),
-        isNotNull(dreamSuggestions.proposedLinks),
-        isNotNull(dreamSuggestions.proposedPatch),
-        isNotNull(dreamSuggestions.secretWarnings),
-        ne(dreamSuggestions.reason, ''),
+    .returning({ id: dreamSuggestions.id })
+
+  const compacted = await db
+    .update(dreamSuggestions)
+    .set({
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedLinks: null,
+      proposedPatch: null,
+      secretWarnings: null,
+      reason: '',
+    })
+    .where(
+      and(
+        eq(dreamSuggestions.status, 'rejected'),
+        isNotNull(dreamSuggestions.decidedAt),
+        lt(
+          dreamSuggestions.decidedAt,
+          sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
+        ),
+        or(
+          isNotNull(dreamSuggestions.proposedTitle),
+          isNotNull(dreamSuggestions.proposedSummary),
+          isNotNull(dreamSuggestions.proposedContent),
+          isNotNull(dreamSuggestions.proposedDisclosure),
+          isNotNull(dreamSuggestions.proposedChangeSummary),
+          isNotNull(dreamSuggestions.archivedNotes),
+          isNotNull(dreamSuggestions.proposedLinks),
+          isNotNull(dreamSuggestions.proposedPatch),
+          isNotNull(dreamSuggestions.secretWarnings),
+          ne(dreamSuggestions.reason, ''),
+        ),
       ),
     )
+    .returning({ id: dreamSuggestions.id })
 
-    // 按 dream_suggestions.id ASC 一次性锁齐待删与待压缩行，避免与 forceRegenerate 等并发写入产生无序行锁冲突
-    const locked = await tx
-      .select({
-        id: dreamSuggestions.id,
-        status: dreamSuggestions.status,
-        decidedAt: dreamSuggestions.decidedAt,
-      })
-      .from(dreamSuggestions)
-      .where(or(deleteCond, compactCond))
-      .orderBy(asc(dreamSuggestions.id))
-      .for('update')
-    if (!locked.length) return { deleted: 0, compacted: 0 }
-
-    const lockedIds = locked.map((r) => r.id)
-    const deleted = await tx
-      .delete(dreamSuggestions)
-      .where(and(sql`${dreamSuggestions.id} = any(${uuidArrayParam(lockedIds)})`, deleteCond))
-      .returning({ id: dreamSuggestions.id })
-    const deletedSet = new Set(deleted.map((r) => r.id))
-    const remainingIds = lockedIds.filter((id) => !deletedSet.has(id))
-    const compacted = remainingIds.length
-      ? await tx
-          .update(dreamSuggestions)
-          .set({
-            proposedTitle: null,
-            proposedSummary: null,
-            proposedContent: null,
-            proposedDisclosure: null,
-            proposedChangeSummary: null,
-            archivedNotes: null,
-            proposedLinks: null,
-            proposedPatch: null,
-            secretWarnings: null,
-            reason: '',
-          })
-          .where(
-            and(sql`${dreamSuggestions.id} = any(${uuidArrayParam(remainingIds)})`, compactCond),
-          )
-          .returning({ id: dreamSuggestions.id })
-      : []
-
-    return { deleted: deleted.length, compacted: compacted.length }
-  })
+  return { deleted: deleted.length, compacted: compacted.length }
 }
 
 // 查找落入指数退避补抽窗口（[20m,80m)、[3h,4h)、[12h,13h)）的遗留对话缓冲桶，既防失败后 24 小时静默丢轮，又避免上游持续故障时每小时反复重试
@@ -521,9 +460,8 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     purgeExpiredAuditLogs(db),
   ])
 
-  const [, , , orphanedSuggestions] = await Promise.all([
+  const [, , orphanedSuggestions] = await Promise.all([
     pruneStaleTidyCheckedVersions(db),
-    pruneStaleManualCheckedEpisodeVersions(db),
     pruneExpiredDreamFailedCooldown(db),
     cleanupOrphanedPendingSuggestions(db),
   ])

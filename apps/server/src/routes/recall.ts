@@ -145,7 +145,6 @@ export function recallRoutes(deps: Deps) {
       const result = await exactSearchEntries(deps.db, key, body.query, {
         ...(body.limit !== undefined ? { limit: body.limit } : {}),
         ...(body.offset !== undefined ? { offset: body.offset } : {}),
-        ...(body.includeEpisodes !== undefined ? { includeEpisodes: body.includeEpisodes } : {}),
         filters: {
           ...(body.env !== undefined ? { envs: [body.env] } : {}),
           ...(body.realm !== undefined ? { realms: [body.realm] } : {}),
@@ -184,7 +183,6 @@ export function recallRoutes(deps: Deps) {
       focus,
       locale,
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
-      ...(body.includeEpisodes !== undefined ? { includeEpisodes: body.includeEpisodes } : {}),
       ...(deps.recallMinScore !== undefined ? { hybridMinScore: deps.recallMinScore } : {}),
       callContext: {
         purpose: 'recall_api',

@@ -211,7 +211,6 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.routing.saved': '功能选用已保存',
   'settings.models.routing.savedWithAutoOrganize': '功能选用已保存，已自动开启增量整理',
   'settings.models.routing.backfillQueued': '已加入向量补齐队列（{count} 条）',
-  'settings.models.routing.backfillAlreadyRunning': '向量补齐正在进行中',
   'settings.models.routing.backfillAllDone': '当前全部记忆均已完成向量索引',
   'settings.models.routing.backfillNothingToCancel': '当前没有可取消的向量补齐任务',
   'settings.models.routing.backfillStartFailed': '触发补齐失败',

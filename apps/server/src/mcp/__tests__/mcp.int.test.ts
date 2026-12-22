@@ -3,10 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
-import { EntryService } from '../../memory/service'
 import {
   createTestApp,
-  entryInput,
   issueTestApiKey,
   openTestDatabase,
   resetDatabase,
@@ -517,116 +515,5 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
       .text
     expect(zcodeBootText).toContain(indexDetail.entry.shortId)
     expect(zcodeBootText).toContain('## 常驻记忆目录')
-  })
-
-  it('kioku_search exact 仅在调用方显式传场景筛选且 total=0 时追加中性提示，密钥自带边界与翻页越界不触发', async () => {
-    const masterKey = testMasterKey()
-    const app = createTestApp(database, { masterKey })
-    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
-    const entrySvc = new EntryService(database.db, masterKey, null)
-
-    await entrySvc.create(
-      consoleScope,
-      entryInput({
-        title: '精确筛选提示样本',
-        content: '排查标识 exact-sentinel-token 位于此处。',
-        envs: ['mac'],
-        realms: ['work'],
-        projects: ['kioku'],
-        runtimes: ['codex'],
-      }),
-    )
-
-    // 密钥自带 envs、allowedRealms 与 focusRealms，但不应触发显式筛选零命中提示
-    const scopedKey = await issueTestApiKey(database, {
-      name: 'exact-scoped-key',
-      runtimeFamily: 'codex',
-      envs: ['mac'],
-      allowedRealms: ['work'],
-      focusRealms: ['work'],
-      canWrite: false,
-      canResolveCredentials: false,
-    })
-
-    // 1. 未传显式场景筛选且 total=0：不出现移除筛选提示，structuredContent 结构不变
-    const noFilterEmpty = await mcpRpc(app, scopedKey.key, 'tools/call', {
-      name: 'kioku_search',
-      arguments: { query: 'missing-exact-term', mode: 'exact' },
-    })
-    const noFilterRes = noFilterEmpty.body.result as {
-      content: { text: string }[]
-      structuredContent?: Record<string, unknown>
-    }
-    expect(noFilterRes.structuredContent).toEqual({
-      mode: 'exact',
-      total: 0,
-      offset: 0,
-      candidates: [],
-    })
-    expect(noFilterRes.content[0]!.text).not.toContain('当前场景筛选下没有匹配项')
-
-    // 2. 分别显式传 env / realm / project / runtime 且 total=0：追加中性提示且 structuredContent 不变
-    for (const filterArgs of [
-      { env: 'linux' },
-      { realm: 'personal' },
-      { project: 'other-repo' },
-      { runtime: 'claudecode' },
-    ]) {
-      const filteredEmpty = await mcpRpc(app, scopedKey.key, 'tools/call', {
-        name: 'kioku_search',
-        arguments: { query: 'exact-sentinel-token', mode: 'exact', ...filterArgs },
-      })
-      const filteredRes = filteredEmpty.body.result as {
-        content: { text: string }[]
-        structuredContent?: Record<string, unknown>
-      }
-      expect(filteredRes.structuredContent).toEqual({
-        mode: 'exact',
-        total: 0,
-        offset: 0,
-        candidates: [],
-      })
-      expect(filteredRes.content[0]!.text).toContain('当前场景筛选下没有匹配项')
-    }
-
-    // 3. 显式筛选命中 1 条但 offset 越界（total=1, offset=5）：维持原翻页越界提示，不追加场景筛选提示
-    const outOfRange = await mcpRpc(app, scopedKey.key, 'tools/call', {
-      name: 'kioku_search',
-      arguments: {
-        query: 'exact-sentinel-token',
-        mode: 'exact',
-        project: 'kioku',
-        offset: 5,
-      },
-    })
-    const outOfRangeRes = outOfRange.body.result as {
-      content: { text: string }[]
-      structuredContent?: Record<string, unknown>
-    }
-    expect(outOfRangeRes.structuredContent).toEqual({
-      mode: 'exact',
-      total: 1,
-      offset: 5,
-      candidates: [],
-    })
-    expect(outOfRangeRes.content[0]!.text).toContain('offset=5')
-    expect(outOfRangeRes.content[0]!.text).not.toContain('当前场景筛选下没有匹配项')
-
-    // 4. 显式筛选正常命中：返回结果且不附零命中提示
-    const matched = await mcpRpc(app, scopedKey.key, 'tools/call', {
-      name: 'kioku_search',
-      arguments: {
-        query: 'exact-sentinel-token',
-        mode: 'exact',
-        project: 'kioku',
-      },
-    })
-    const matchedRes = matched.body.result as {
-      content: { text: string }[]
-      structuredContent?: { total: number; candidates: unknown[] }
-    }
-    expect(matchedRes.structuredContent?.total).toBe(1)
-    expect(matchedRes.structuredContent?.candidates).toHaveLength(1)
-    expect(matchedRes.content[0]!.text).not.toContain('当前场景筛选下没有匹配项')
   })
 })

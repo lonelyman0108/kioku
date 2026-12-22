@@ -177,7 +177,6 @@ export const zhTWApiMessages = {
 
   'settings.providerIdRequired': '沿用已儲存金鑰時須指定通道識別碼',
   'settings.embeddingNotConfigured': '尚未設定或啟用嵌入模型',
-  'settings.backfillStartFailed': '向量補齊任務入列失敗',
 
   'models.masterKeyRequiredSave': '尚未設定 KIOKU_MASTER_KEY，無法加密儲存模型 API Key',
   'models.masterKeyRequiredRead': '缺少 KIOKU_MASTER_KEY，無法解密模型 API Key',

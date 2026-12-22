@@ -8,6 +8,7 @@ import {
   type DreamProgress,
   type DreamScope,
   type DreamTrigger,
+  type EmbeddingBackfillRunSummary,
   type EmbeddingBackfillState,
   type Locale,
   type QueuedDreamTask,
@@ -18,8 +19,7 @@ import postgres from 'postgres'
 import type { MasterKey } from '../crypto/keyring'
 import { loggableError, postgresOptions, type Db } from '../db/client'
 import type { ServerLogger } from '../http/logger'
-import type { EmbeddingTransitionNotice } from '../embedding/catalogTransition'
-import { runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
+import { runBackfillEmbeddings, runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
 import { EMBED_BATCH } from '../embedding/worker'
 import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
 import { runDream } from '../extraction/dream'
@@ -42,18 +42,10 @@ import {
   recordDreamRun,
   recordDreamRuns,
 } from '../models/store'
-import {
-  createBackfillController,
-  EMBED_BACKFILL_QUEUE,
-  type BackfillEnqueueOptions,
-  type BackfillEnqueueStatus,
-} from './backfillController'
 import { runScheduledCleanup } from './cleanup'
 
-export type { BackfillEnqueueOptions, BackfillEnqueueStatus }
-
 const EMBED_ENTRY = 'embed-entry'
-const EMBED_BACKFILL = EMBED_BACKFILL_QUEUE
+const EMBED_BACKFILL = 'embed-backfill'
 const EXTRACT_EPISODE = 'extract-episode'
 const DREAM = 'dream'
 const DREAM_CRON_QUEUE = 'dream-cron'
@@ -148,12 +140,14 @@ export interface DreamQueueSnapshot {
   queueLimit: number
 }
 
+export interface BackfillEnqueueOptions {
+  total?: number | undefined
+  model?: string | null | undefined
+}
+
 export interface Jobs {
   enqueueEmbed(entryId: string): void
   enqueueBackfill(options?: BackfillEnqueueOptions): Promise<boolean>
-  enqueueBackfillWithStatus?(options?: BackfillEnqueueOptions): Promise<BackfillEnqueueStatus>
-  applyEmbeddingTransition?(notice: EmbeddingTransitionNotice): Promise<void>
-  isEmbeddingBackfillDefinitelyRunning?(): boolean
   getEmbeddingBackfillState?(): EmbeddingBackfillState
   cancelEmbeddingBackfill?(): Promise<boolean>
   enqueueExtraction(target: BufferedBucket, delaySeconds: number): Promise<void>
@@ -299,6 +293,45 @@ export async function startJobs(options: {
     }
   }
 
+  const RECENT_BACKFILL_RUNS_LIMIT = 20
+  let backfillRunning = false
+  let backfillPendingId: string | null = null
+  let backfillPendingUntil = 0
+  let backfillAbortController: AbortController | null = null
+  let backfillRunPromise: Promise<void> | null = null
+  const handledBackfillIds = new Set<string>()
+  const cancelledBackfillIds = new Set<string>()
+  let backfillProgress: { processed: number; total: number; model: string | null } = {
+    processed: 0,
+    total: 0,
+    model: null,
+  }
+  let backfillLast: {
+    finishedAt: string | null
+    outcome: 'ok' | 'cancelled' | 'failed' | null
+    updatedCount: number
+    error: string | null
+  } = {
+    finishedAt: null,
+    outcome: null,
+    updatedCount: 0,
+    error: null,
+  }
+  const backfillRecentRuns: EmbeddingBackfillRunSummary[] = []
+
+  const recordBackfillRun = (run: EmbeddingBackfillRunSummary) => {
+    backfillLast = {
+      finishedAt: run.finishedAt,
+      outcome: run.outcome,
+      updatedCount: run.updated,
+      error: run.error,
+    }
+    backfillRecentRuns.unshift(run)
+    if (backfillRecentRuns.length > RECENT_BACKFILL_RUNS_LIMIT) {
+      backfillRecentRuns.length = RECENT_BACKFILL_RUNS_LIMIT
+    }
+  }
+
   const stopController = new AbortController()
 
   const trackIdSet = (set: Set<string>, id: string) => {
@@ -316,97 +349,6 @@ export async function startJobs(options: {
           new Promise<void>((resolve) => setTimeout(resolve, ms)),
         ])
       : Promise.resolve()
-
-  const DRIFTED_BACKOFF_STEPS_SECONDS = [5, 15, 45, 120] as const
-  const DRIFTED_BACKOFF_TTL_MS = 10 * 60_000
-  const DRIFTED_BACKOFF_MAX_ENTRIES = 512
-  const driftedAttempts = new Map<string, { count: number; updatedAt: number }>()
-
-  const clearDriftedBackoff = (entryIds: readonly string[]) => {
-    for (const id of entryIds) driftedAttempts.delete(id)
-  }
-
-  const nextDriftedDelaySeconds = (entryId: string): number => {
-    const nowMs = Date.now()
-    if (driftedAttempts.size >= DRIFTED_BACKOFF_MAX_ENTRIES) {
-      for (const [key, item] of driftedAttempts) {
-        if (nowMs - item.updatedAt > DRIFTED_BACKOFF_TTL_MS) {
-          driftedAttempts.delete(key)
-        }
-      }
-      while (driftedAttempts.size >= DRIFTED_BACKOFF_MAX_ENTRIES) {
-        const oldest = driftedAttempts.keys().next().value
-        if (!oldest) break
-        driftedAttempts.delete(oldest)
-      }
-    }
-    const prev = driftedAttempts.get(entryId)
-    const count = prev && nowMs - prev.updatedAt <= DRIFTED_BACKOFF_TTL_MS ? prev.count + 1 : 1
-    driftedAttempts.set(entryId, { count, updatedAt: nowMs })
-    const idx = Math.min(count - 1, DRIFTED_BACKOFF_STEPS_SECONDS.length - 1)
-    return DRIFTED_BACKOFF_STEPS_SECONDS[idx]!
-  }
-
-  let embedWorkerId: string | null = null
-  const embedWakeupTimers = new Map<number, ReturnType<typeof setTimeout>>()
-  const scheduleEmbedWakeup = (delaySeconds: number) => {
-    if (stopController.signal.aborted) return
-    const targetBucketSec = Math.ceil((Date.now() + delaySeconds * 1000) / 1000)
-    if (embedWakeupTimers.has(targetBucketSec)) return
-    const waitMs = Math.max(50, targetBucketSec * 1000 - Date.now() + 50)
-    const timer = setTimeout(() => {
-      embedWakeupTimers.delete(targetBucketSec)
-      if (!stopController.signal.aborted && embedWorkerId) {
-        boss.notifyWorker(embedWorkerId)
-      }
-    }, waitMs)
-    timer.unref?.()
-    embedWakeupTimers.set(targetBucketSec, timer)
-  }
-
-  const enqueueEmbed = (entryId: string) =>
-    void send(EMBED_ENTRY, { entryId } satisfies EmbedJobTarget)
-
-  // 被行锁或并发写跳过的词条使用延迟 upsert 跨任务去重重试并做指数退避，失败时携带已投递子集上抛由调用方感知
-  const requeueDrifted = async (entryIds: readonly string[]): Promise<void> => {
-    if (stopController.signal.aborted) return
-    const deliveredIds: string[] = []
-    let firstErr: unknown = null
-    for (const id of new Set(entryIds)) {
-      if (stopController.signal.aborted) return
-      const delaySeconds = nextDriftedDelaySeconds(id)
-      try {
-        await boss.upsert(EMBED_ENTRY, { entryId: id } satisfies EmbedJobTarget, {
-          singletonKey: `drifted:${id}`,
-          startAfter: delaySeconds,
-          retryLimit: 5,
-          retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
-          retryBackoff: true,
-        })
-        deliveredIds.push(id)
-        scheduleEmbedWakeup(delaySeconds)
-      } catch (err: unknown) {
-        console.error('延迟重入队嵌入任务失败', loggableError(err))
-        if (firstErr === null) firstErr = err
-      }
-    }
-    if (firstErr !== null) {
-      const wrapped = firstErr instanceof Error ? firstErr : new Error(String(firstErr))
-      ;(wrapped as Error & { deliveredIds?: string[] }).deliveredIds = deliveredIds
-      throw wrapped
-    }
-  }
-
-  const backfill = createBackfillController({
-    boss,
-    db: options.db,
-    masterKey: options.masterKey,
-    stopSignal: stopController.signal,
-    requeueDrifted,
-    onEntriesCommitted: clearDriftedBackoff,
-    trackIdSet,
-    waitBriefly,
-  })
 
   // 启动时从 pg-boss 恢复未开始执行的整理队列镜像，避免日常轮询反复扫描任务表
   const existingDreamJobs = await boss
@@ -612,13 +554,71 @@ export async function startJobs(options: {
   }
 
   const jobsApi: Jobs = {
-    enqueueEmbed,
-    enqueueBackfill: backfill.enqueue,
-    enqueueBackfillWithStatus: backfill.enqueueWithStatus,
-    applyEmbeddingTransition: backfill.applyTransition,
-    isEmbeddingBackfillDefinitelyRunning: backfill.isDefinitelyRunning,
-    getEmbeddingBackfillState: backfill.getState,
-    cancelEmbeddingBackfill: backfill.cancel,
+    enqueueEmbed: (entryId) => void send(EMBED_ENTRY, { entryId } satisfies EmbedJobTarget),
+    enqueueBackfill: async (opts) => {
+      if (backfillRunning || backfillPendingUntil > Date.now()) return false
+      const id = await boss.send(EMBED_BACKFILL, {}, { singletonKey: 'embed-backfill' }).then(
+        (jobId) => jobId,
+        (err: unknown) => {
+          console.error('向量补齐入队失败', loggableError(err))
+          return null
+        },
+      )
+      if (id !== null && !handledBackfillIds.has(id)) {
+        backfillPendingId = id
+        backfillPendingUntil = Date.now() + 15_000
+        backfillProgress = {
+          processed: 0,
+          total: Math.max(0, opts?.total ?? 0),
+          model: opts?.model ?? null,
+        }
+      }
+      return id !== null
+    },
+    getEmbeddingBackfillState: () => {
+      const running = backfillRunning || backfillPendingUntil > Date.now()
+      return {
+        running,
+        processed: running ? backfillProgress.processed : 0,
+        total: running ? backfillProgress.total : 0,
+        model: running ? backfillProgress.model : null,
+        lastFinishedAt: backfillLast.finishedAt,
+        lastOutcome: backfillLast.outcome,
+        lastUpdatedCount: backfillLast.updatedCount,
+        lastError: backfillLast.error,
+        recentRuns: [...backfillRecentRuns],
+      }
+    },
+    cancelEmbeddingBackfill: async () => {
+      if (backfillRunning && backfillAbortController) {
+        backfillAbortController.abort('user_cancelled')
+        await waitBriefly(backfillRunPromise)
+        return true
+      }
+      if (backfillPendingId !== null && !handledBackfillIds.has(backfillPendingId)) {
+        const pendingId = backfillPendingId
+        const pendingTotal = backfillProgress.total
+        const pendingModel = backfillProgress.model
+        trackIdSet(cancelledBackfillIds, pendingId)
+        backfillPendingId = null
+        backfillPendingUntil = 0
+        await boss.cancel(EMBED_BACKFILL, pendingId).catch(() => undefined)
+        const nowIso = new Date().toISOString()
+        recordBackfillRun({
+          id: pendingId,
+          outcome: 'cancelled',
+          processed: 0,
+          total: pendingTotal,
+          updated: 0,
+          model: pendingModel,
+          error: null,
+          startedAt: nowIso,
+          finishedAt: nowIso,
+        })
+        return true
+      }
+      return false
+    },
     enqueueExtraction: async (target, delaySeconds) => {
       try {
         await boss.upsert(EXTRACT_EPISODE, target, {
@@ -698,7 +698,7 @@ export async function startJobs(options: {
 
   const entryService = new EntryService(options.db, options.masterKey, jobsApi)
 
-  embedWorkerId = await boss.work<EmbedJobTarget>(
+  await boss.work<EmbedJobTarget>(
     EMBED_ENTRY,
     { batchSize: EMBED_BATCH, burstWhenBatchFull: true },
     async (batch) => {
@@ -708,16 +708,91 @@ export async function startJobs(options: {
         batch.map((job) => job.data),
         stopController.signal,
         batch[0]?.id,
-        {
-          onStaleSkipped: requeueDrifted,
-          onChunkCommitted: (_written, ids) => clearDriftedBackoff(ids),
-        },
       )
     },
   )
 
   await boss.work(EMBED_BACKFILL, async ([job]) => {
-    await backfill.handleJob(job)
+    if (!job) return
+    trackIdSet(handledBackfillIds, job.id)
+    if (cancelledBackfillIds.delete(job.id)) return
+    if (backfillPendingId === job.id || backfillPendingId === null) {
+      backfillPendingId = null
+      backfillPendingUntil = 0
+    }
+    const runAbort = new AbortController()
+    backfillAbortController = runAbort
+    const combinedSignal = AbortSignal.any([stopController.signal, runAbort.signal])
+    backfillRunning = true
+    backfillProgress = {
+      processed: 0,
+      total: backfillProgress.total,
+      model: backfillProgress.model,
+    }
+    let reportedProgress = false
+    const startedAt = new Date().toISOString()
+    const run = (async () => {
+      try {
+        const updated = await runBackfillEmbeddings(
+          options.db,
+          options.masterKey,
+          combinedSignal,
+          (progress) => {
+            reportedProgress = true
+            backfillProgress = progress
+          },
+          job.id,
+        )
+        if (updated > 0) console.log(`向量补齐完成：更新 ${updated} 条`)
+        recordBackfillRun({
+          id: job.id,
+          outcome: runAbort.signal.aborted ? 'cancelled' : 'ok',
+          processed: reportedProgress ? backfillProgress.processed : updated,
+          total: reportedProgress ? backfillProgress.total : updated,
+          updated,
+          model: backfillProgress.model,
+          error: null,
+          startedAt,
+          finishedAt: new Date().toISOString(),
+        })
+      } catch (err) {
+        if (runAbort.signal.aborted) {
+          recordBackfillRun({
+            id: job.id,
+            outcome: 'cancelled',
+            processed: reportedProgress ? backfillProgress.processed : 0,
+            total: reportedProgress ? backfillProgress.total : 0,
+            updated: reportedProgress ? backfillProgress.processed : 0,
+            model: backfillProgress.model,
+            error: null,
+            startedAt,
+            finishedAt: new Date().toISOString(),
+          })
+        } else {
+          const message = err instanceof Error ? err.message : String(err)
+          console.error('向量补齐失败', loggableError(err))
+          recordBackfillRun({
+            id: job.id,
+            outcome: 'failed',
+            processed: reportedProgress ? backfillProgress.processed : 0,
+            total: reportedProgress ? backfillProgress.total : 0,
+            updated: reportedProgress ? backfillProgress.processed : 0,
+            model: backfillProgress.model,
+            error: message.slice(0, 300),
+            startedAt,
+            finishedAt: new Date().toISOString(),
+          })
+        }
+      } finally {
+        backfillRunning = false
+        backfillAbortController = null
+        backfillRunPromise = null
+        backfillPendingId = null
+        backfillPendingUntil = 0
+      }
+    })()
+    backfillRunPromise = run
+    await run
   })
 
   let extractWorkerId: string | null = null
@@ -914,8 +989,6 @@ export async function startJobs(options: {
     ...jobsApi,
     stop: async () => {
       stopController.abort()
-      for (const timer of embedWakeupTimers.values()) clearTimeout(timer)
-      embedWakeupTimers.clear()
       await boss.stop({ graceful: true })
     },
   }
