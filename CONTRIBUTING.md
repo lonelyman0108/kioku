@@ -11,6 +11,7 @@
 - `main` 受保护（GitHub 规则集），所有改动走 PR，只允许 squash 合并，合并后删除分支。
 - 分支名 `<type>/<slug>`，例如 `feat/export-csv`；slug 只用小写字母、数字、连字符。
 - 用 `scripts/pr.sh` 开 PR 并预约自动合并；门禁相关改动用 `scripts/pr.sh --no-merge`。
+- 跨多子任务/多阶段的大需求不得逐个子 PR 直接合入 `main`：先建集成特性分支并开一个指向 `main` 的总 PR（可先标 Draft），其余子 PR 通过 `scripts/pr.sh --base <集成分支> --no-merge` 合入该集成分支或直接在该总 PR 分支上继续提交，待整体验收、CI 与代码审查通过后再将总 PR 一次合入 `main`，避免半成品污染主分支与滚动 `edge` 镜像。
 - PR 标题就是 main 上的提交标题；描述分三节：变更 / 验证 / 未覆盖。
 
 ## 提交规范
