@@ -54,6 +54,7 @@ import {
 } from './dream'
 import {
   commitDreamBatchProposalsAndWatermarks,
+  DreamRunProposalTracker,
   filterHabitCrossProposals,
   normalizeEpisodeCrossProposals,
 } from './dreamBatch'
@@ -1681,6 +1682,7 @@ export async function runCrossMemoryFunnel(
   const failedItems: DreamFailedItem[] = []
   const failedShortSet = new Set<string>()
   const insertedIds: string[] = []
+  const proposalTracker = new DreamRunProposalTracker()
   let considered = 0
   let suggested = 0
   let succeededTasks = 0
@@ -1900,7 +1902,7 @@ export async function runCrossMemoryFunnel(
                   const id = await insertDreamProposal(db, proposal, byId, {
                     forceRegenerate: appliedOnly,
                   })
-                  if (id) {
+                  if (id && proposalTracker.recordInserted([id]).length) {
                     insertedIds.push(id)
                     suggested++
                   }
@@ -2097,13 +2099,12 @@ export async function runCrossMemoryFunnel(
             proposals: batchProposals,
             rowById: byId,
             forceRegenerate: appliedOnly,
+            proposalTracker,
             blockAllWatermarkEpisodesOnDrop: task.kind === 'episode',
           })
         insertedIds.push(...batchInserted)
         suggested += batchInserted.length
-        for (const item of committedLinks) {
-          markLinkTargetsCovered(item.entryId, item.targetShortIds)
-        }
+        for (const item of committedLinks) markLinkTargetsCovered(item.entryId, item.targetShortIds)
         succeededTasks++
       }
     } catch (err) {

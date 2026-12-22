@@ -2,10 +2,11 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { connect, type Database, type Db } from '../../db/client'
+import { connect, type Database, type Db, type Tx } from '../../db/client'
 import { dreamSuggestions, entries, entryLinks, settings } from '../../db/schema'
 import {
   commitDreamBatchProposalsAndWatermarks,
+  DreamRunProposalTracker,
   filterHabitCrossProposals,
   toPromptItem,
 } from '../../extraction/dreamBatch'
@@ -14,10 +15,12 @@ import {
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from '../../extraction/dreamPrompt'
+import { DIRECTIVE_CONFLICT_PRIORITY } from '../../extraction/directiveConflict'
 import { recordRecallAttribution } from '../../extraction/recallAttribution'
 import {
   insertDreamProposal,
   loadExistingCrossSuggestions,
+  prelockProposalSuggestionsInTx,
   reorganizePendingSuggestions,
 } from '../../extraction/reorganizeSuggestions'
 import { commitRollingEpisodeUpdate } from '../../extraction/rollingEpisode'
@@ -53,29 +56,40 @@ async function getBackendPid(db: Db): Promise<number> {
 async function holdEntryLock(
   barrierDb: Db,
   entryId: string,
-): Promise<{ holderPid: number; release: () => Promise<void> }> {
-  let releaseFn!: () => void
+): Promise<{
+  holderPid: number
+  release: (beforeCommit?: (tx: Tx) => Promise<void>) => Promise<void>
+}> {
+  let releaseFn!: (beforeCommit?: (tx: Tx) => Promise<void>) => void
   let released = false
-  const releasePromise = new Promise<void>((resolve) => {
+  const releasePromise = new Promise<((tx: Tx) => Promise<void>) | undefined>((resolve) => {
     releaseFn = resolve
   })
   let readyFn!: (pid: number) => void
-  const readyPromise = new Promise<number>((resolve) => {
+  let rejectReady!: (err: unknown) => void
+  const readyPromise = new Promise<number>((resolve, reject) => {
     readyFn = resolve
+    rejectReady = reject
   })
-  const txPromise = barrierDb.transaction(async (tx) => {
-    const [pidRow] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)
-    await tx.select({ id: entries.id }).from(entries).where(eq(entries.id, entryId)).for('update')
-    readyFn(pidRow!.pid)
-    await releasePromise
-  })
+  const txPromise = barrierDb
+    .transaction(async (tx) => {
+      const [pidRow] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)
+      await tx.select({ id: entries.id }).from(entries).where(eq(entries.id, entryId)).for('update')
+      readyFn(pidRow!.pid)
+      const beforeCommit = await releasePromise
+      if (beforeCommit) await beforeCommit(tx)
+    })
+    .catch((err) => {
+      rejectReady(err)
+      throw err
+    })
   const holderPid = await readyPromise
   return {
     holderPid,
-    release: async () => {
+    release: async (beforeCommit?: (tx: Tx) => Promise<void>) => {
       if (released) return
       released = true
-      releaseFn()
+      releaseFn(beforeCommit)
       await txPromise
     },
   }
@@ -1030,7 +1044,13 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
 
     const [batchRes, reorgRes] = await Promise.all([batchPromise, reorgPromise])
     expect(batchRes.results).toHaveLength(2)
-    expect(reorgRes.deletedCount >= 0).toBe(true)
+    // 严禁出现死锁或事务中止；必为「重跑先删两条 -> 批量报 404」或「批量先应用两条 -> 重跑删 0 条」之一
+    expect(batchRes.results.some((r) => r.code === 'batch_transaction_aborted')).toBe(false)
+    const reorgWon =
+      reorgRes.deletedCount === 2 && batchRes.appliedCount + batchRes.rebasedCount === 0
+    const batchWon =
+      batchRes.appliedCount + batchRes.rebasedCount === 2 && reorgRes.deletedCount === 0
+    expect(reorgWon || batchWon).toBe(true)
   })
 
   it('双连接同步屏障：结构清理、召回归因与批次提交统一按 entries.id ASC 加锁，shortId 倒序无死锁', async () => {
@@ -1093,19 +1113,70 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
 
     const [commitRes, sweepRes] = await Promise.all([commitPromise, sweepPromise])
     expect(sweepRes.appliedShortIds).toEqual(['m-aaa234', 'm-zzz234'])
-    expect(commitRes.advancedCount >= 0).toBe(true)
+    expect(sweepRes.skipped).toBe(0)
+    const wmLow = await readWatermark(lowUuid.id)
+    const wmHigh = await readWatermark(highUuid.id)
+    expect(wmLow?.version).toBe(2)
+    expect(wmHigh?.version).toBe(2)
+    // 必为「先提交水位再清理顺延 -> 水位均为 2」或「先清理升版再提交跳过 -> 水位均为 0」之一
+    const commitFirst =
+      commitRes.advancedCount === 2 &&
+      wmLow?.dreamCheckedVersion === 2 &&
+      wmHigh?.dreamCheckedVersion === 2
+    const sweepFirst =
+      commitRes.advancedCount === 0 &&
+      wmLow?.dreamCheckedVersion === 0 &&
+      wmHigh?.dreamCheckedVersion === 0
+    expect(commitFirst || sweepFirst).toBe(true)
 
-    // 校验 recordRecallAttribution 同样按 entries.id ASC 在 lowUuid.id 上加锁并准确累加计数
+    // 校验 recordRecallAttribution 与批次提交在倒序 shortId 上并发交错无死锁，并核实落库归因计数
+    await setChecked([lowUuid.id, highUuid.id], 0)
     const attrBarrier = await holdEntryLock(barrierConn.db, lowUuid.id)
     let attrPromise!: ReturnType<typeof recordRecallAttribution>
+    let commitAttrPromise!: ReturnType<typeof commitDreamBatchProposalsAndWatermarks>
     try {
       attrPromise = recordRecallAttribution(connA.db, ['m-zzz234', 'm-aaa234'], ['m-aaa234'])
-      await waitForBlockedPids(observerConn.db, attrBarrier.holderPid, [pidA])
+      commitAttrPromise = commitDreamBatchProposalsAndWatermarks(connB.db, {
+        watermarkRows: [
+          {
+            id: lowUuid.id,
+            shortId: 'm-zzz234',
+            kind: 'entry',
+            version: 2,
+            dreamCheckedVersion: 0,
+          },
+          {
+            id: highUuid.id,
+            shortId: 'm-aaa234',
+            kind: 'entry',
+            version: 2,
+            dreamCheckedVersion: 0,
+          },
+        ],
+        proposals: [],
+        rowById: new Map([
+          [lowUuid.id, { id: lowUuid.id, version: 2 }],
+          [highUuid.id, { id: highUuid.id, version: 2 }],
+        ]),
+      })
+      await waitForBlockedPids(observerConn.db, attrBarrier.holderPid, [pidA, pidB])
     } finally {
       await attrBarrier.release()
     }
-    const attrRes = await attrPromise
+    const [attrRes, commitAttrRes] = await Promise.all([attrPromise, commitAttrPromise])
     expect(attrRes).toEqual({ injected: 2, used: 1 })
+    expect(commitAttrRes.advancedCount).toBe(2)
+    const persistedCounts = await database.db
+      .select({
+        shortId: entries.shortId,
+        injected: entries.recallInjectedCount,
+        used: entries.recallUsedCount,
+      })
+      .from(entries)
+      .where(inArray(entries.id, [lowUuid.id, highUuid.id]))
+    const countMap = new Map(persistedCounts.map((r) => [r.shortId, r]))
+    expect(countMap.get('m-zzz234')).toMatchObject({ injected: 1, used: 0 })
+    expect(countMap.get('m-aaa234')).toMatchObject({ injected: 1, used: 1 })
   })
 
   it('源摘要漂移拦截旧版 update、新版带版本区分符平滑替代旧建议，省略来源与 habit 簇漂移均严防误推水位', async () => {
@@ -1498,5 +1569,324 @@ describe.skipIf(!testDatabaseUrl)('整理建议全局无环锁序、联带失效
       { suggestionIds: [reorgSugId!.toUpperCase()] },
     )
     expect(upperReorgRes.deletedCount).toBe(1)
+  })
+
+  it('省略来源同批漂移与跨版本推进、同来源单调淘汰与高优指令冲突保护、跨子任务补链追踪与参数上限收口', async () => {
+    const svc = makeService()
+    const loadRow = async (id: string) =>
+      (await database.db.select().from(entries).where(eq(entries.id, id)).limit(1))[0]!
+
+    // 1. 正式记忆与摘要同属变更批次且模型省略 source_short_id：摘要滚动升版后必须丢弃旧 update
+    const docSameBatch = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '同批正式词条', content: '同批初始正文。', realms: ['work'] }),
+      )
+    ).entry
+    const epSameBatch = await writeSignalEpisode(svc, 80, { sessionId: 'same-batch-ep' })
+    const docSameRow = await loadRow(docSameBatch.id)
+    const epSameRow1 = await loadRow(epSameBatch.id)
+    await commitRollingEpisodeUpdate(database.db, {
+      anchorId: epSameBatch.id,
+      expectedVersion: 1,
+      deviceKey: 'dev-mac',
+      projectSlug: 'kioku',
+      sessionId: epSameBatch.sessionId,
+      realms: ['work'],
+      envs: ['mac'],
+      title: '同批摘要第二版',
+      content: '新轮次内容。',
+      facts: ['新事实'],
+      directives: [],
+      turnHashes: ['sb-2'],
+      consumeTurnBufferIds: [],
+    })
+    const omittedUpdateProp: ParsedDreamProposal = {
+      kind: 'update',
+      entryIds: [docSameRow.id],
+      keepId: null,
+      proposedTitle: docSameRow.title,
+      proposedSummary: null,
+      proposedContent: '旧摘要推导的同批修改。',
+      proposedDisclosure: null,
+      proposedChangeSummary: '同批修订',
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: null,
+      proposedBootMode: null,
+      reason: '省略来源测试',
+    }
+    const droppedSameBatch = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [docSameRow, epSameRow1],
+      proposals: [omittedUpdateProp],
+      rowById: new Map([
+        [docSameRow.id, { id: docSameRow.id, version: 1 }],
+        [epSameRow1.id, { id: epSameRow1.id, version: 1 }],
+      ]),
+    })
+    expect(droppedSameBatch.insertedIds).toHaveLength(0)
+
+    // 2. 同一摘要首版与第二版先后省略 source_short_id 更新同一邻居：第二版带隐式版本区分符替代首版而非撞指纹跳过
+    const epOmitRoll = await writeSignalEpisode(svc, 81, { sessionId: 'omit-roll-ep' })
+    const epOmit1 = await loadRow(epOmitRoll.id)
+    const firstOmit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epOmit1],
+      proposals: [{ ...omittedUpdateProp, proposedContent: '省略来源首版内容。' }],
+      rowById: new Map([
+        [docSameRow.id, { id: docSameRow.id, version: 1 }],
+        [epOmit1.id, { id: epOmit1.id, version: 1 }],
+      ]),
+    })
+    expect(firstOmit.insertedIds).toHaveLength(1)
+    expect(firstOmit.advancedCount).toBe(1)
+
+    await commitRollingEpisodeUpdate(database.db, {
+      anchorId: epOmitRoll.id,
+      expectedVersion: 1,
+      deviceKey: 'dev-mac',
+      projectSlug: 'kioku',
+      sessionId: epOmitRoll.sessionId,
+      realms: ['work'],
+      envs: ['mac'],
+      title: '省略来源摘要第二版',
+      content: '新增决定。',
+      facts: ['决定二'],
+      directives: [],
+      turnHashes: ['omit-2'],
+      consumeTurnBufferIds: [],
+    })
+    const epOmit2 = await loadRow(epOmitRoll.id)
+    const secondOmit = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [epOmit2],
+      proposals: [{ ...omittedUpdateProp, proposedContent: '省略来源第二版内容。' }],
+      rowById: new Map([
+        [docSameRow.id, { id: docSameRow.id, version: 1 }],
+        [epOmit2.id, { id: epOmit2.id, version: 2 }],
+      ]),
+    })
+    expect(secondOmit.insertedIds).toHaveLength(1)
+    expect(secondOmit.advancedCount).toBe(1)
+    const pendingSameBatch = await database.db
+      .select({ content: dreamSuggestions.proposedContent })
+      .from(dreamSuggestions)
+      .where(
+        and(
+          eq(dreamSuggestions.status, 'pending'),
+          sql`${docSameRow.id}::uuid = any(${dreamSuggestions.entryIds})`,
+        ),
+      )
+    expect(pendingSameBatch).toEqual([{ content: '省略来源第二版内容。' }])
+
+    // 3. 同来源 update 单调版本淘汰（含跨 55 版）与高优先级指令冲突保护（迟到旧版与同版低优均不得覆盖）
+    const docPrio = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '优先级保护词条', content: '使用 npm。', realms: ['work'] }),
+      )
+    ).entry
+    const makeSrcUpdate = (disc: string, content: string, priority = 0): ParsedDreamProposal => ({
+      ...omittedUpdateProp,
+      entryIds: [docPrio.id],
+      proposedTitle: docPrio.title,
+      proposedContent: content,
+      actionDiscriminator: disc,
+      priority,
+    })
+    const prioMap = new Map([[docPrio.id, { id: docPrio.id, version: 1 }]])
+    const conflictId = await insertDreamProposal(
+      database.db,
+      makeSrcUpdate(`from:m-dqr234:v${2}`, '指令冲突高优修订。', DIRECTIVE_CONFLICT_PRIORITY),
+      prioMap,
+    )
+    expect(conflictId).toBeTruthy()
+    // 同版本低优整理建议与迟到的无版本/旧版本建议均被拦下，不得淘汰高优指令冲突建议
+    expect(
+      await insertDreamProposal(
+        database.db,
+        makeSrcUpdate(`reconcile:m-dqr234:v${2}`, '同版低优建议。', 0),
+        prioMap,
+      ),
+    ).toBeNull()
+    expect(
+      await insertDreamProposal(
+        database.db,
+        makeSrcUpdate('from:m-dqr234', '迟到无版本旧建议。', DIRECTIVE_CONFLICT_PRIORITY),
+        prioMap,
+      ),
+    ).toBeNull()
+    expect(
+      await insertDreamProposal(
+        database.db,
+        makeSrcUpdate(`from:m-dqr234:v${1}`, '迟到更旧版本建议。', DIRECTIVE_CONFLICT_PRIORITY),
+        prioMap,
+      ),
+    ).toBeNull()
+    // 跨越 55 个版本的新版建议仍可正确淘汰旧版（突破原 50 版窗口限制）
+    const newerId = await insertDreamProposal(
+      database.db,
+      makeSrcUpdate(`from:m-dqr234:v${57}`, '新版跨度淘汰修订。', 0),
+      prioMap,
+    )
+    expect(newerId).toBeTruthy()
+    const [conflictAfter] = await database.db
+      .select({ status: dreamSuggestions.status })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, conflictId!))
+    expect(conflictAfter?.status).toBe('rejected')
+
+    // 4. 跨子任务 forceRegenerate 共享 DreamRunProposalTracker 不互相覆盖补链且不重复计数，超 12 条上限时 committedLinks 仅报实际落库项
+    const linkHost = (
+      await svc.create(consoleScope, entryInput({ title: '补链主词条', content: '主正文。' }))
+    ).entry
+    const linkTargets = []
+    for (let i = 0; i < 13; i++) {
+      linkTargets.push(
+        (
+          await svc.create(
+            consoleScope,
+            entryInput({ title: `补链目标 ${i}`, content: `目标正文 ${i}` }),
+          )
+        ).entry,
+      )
+    }
+    const tracker = new DreamRunProposalTracker()
+    const makeLink = (targets: readonly { shortId: string }[]): ParsedDreamProposal => ({
+      kind: 'link_entries',
+      entryIds: [linkHost.id],
+      keepId: null,
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: targets.map((t) => ({
+        targetShortId: t.shortId,
+        relation: 'related',
+        reason: '关联',
+      })),
+      proposedBootMode: null,
+      reason: '补全双链',
+    })
+    const hostMap = new Map([[linkHost.id, { id: linkHost.id, version: 1 }]])
+    const task1Res = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeLink(linkTargets.slice(0, 11))],
+      rowById: hostMap,
+      forceRegenerate: true,
+      proposalTracker: tracker,
+    })
+    expect(task1Res.insertedIds).toHaveLength(1)
+    expect(task1Res.committedLinks[0]?.targetShortIds).toHaveLength(11)
+
+    // 第二个子任务同样带 forceRegenerate=true 追加 2 条：合并保留前 11 条且截断在 12 条上限，不重复计数且 committedLinks 精确为 12 条
+    const task2Res = await commitDreamBatchProposalsAndWatermarks(database.db, {
+      watermarkRows: [],
+      proposals: [makeLink(linkTargets.slice(11, 13))],
+      rowById: hostMap,
+      forceRegenerate: true,
+      proposalTracker: tracker,
+    })
+    expect(task2Res.insertedIds).toHaveLength(0)
+    expect(task2Res.committedLinks[0]?.targetShortIds).toHaveLength(12)
+    expect(task2Res.committedLinks[0]?.targetShortIds).not.toContain(linkTargets[12]!.shortId)
+
+    // 5. prelockProposalSuggestionsInTx 面对 25,000 条单目标 update 提议仍归并成单参数数组绑定，不触发参数上限
+    const dialect = new PgDialect()
+    const capturedQueries: { params: unknown[] }[] = []
+    const fakeTx = {
+      select: () => ({
+        from: () => ({
+          where: (expr: unknown) => {
+            capturedQueries.push(
+              dialect.sqlToQuery(sql`select id from dream_suggestions where ${expr}`),
+            )
+            return {
+              orderBy: () => ({
+                for: async () => [],
+              }),
+            }
+          },
+        }),
+      }),
+    }
+    const manyUpdates = Array.from({ length: 25_000 }, (_, i) => ({
+      prop: {
+        ...omittedUpdateProp,
+        entryIds: [`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`],
+      },
+      concreteVersions: [1],
+    }))
+    await prelockProposalSuggestionsInTx(
+      fakeTx as unknown as Parameters<typeof prelockProposalSuggestionsInTx>[0],
+      manyUpdates,
+    )
+    expect(capturedQueries).toHaveLength(1)
+    expect(capturedQueries[0]!.params.length).toBeLessThanOrEqual(6)
+  })
+
+  it('结构清理持锁后重建旧链索引拦截并发场域收紧，并准确统计并发物理删除导致的 skipped', async () => {
+    const svc = makeService()
+    const targetRef = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '目标参考手册', content: '参考正文。', realms: [] }),
+      )
+    ).entry
+    const globalDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({
+          title: '全局引用词条',
+          content: '详见 [[目标参考手册]] 说明。',
+          realms: [],
+        }),
+      )
+    ).entry
+    const doomedDoc = (
+      await svc.create(
+        consoleScope,
+        entryInput({ title: '待删重复标题', content: '# 待删重复标题\n\n正文。' }),
+      )
+    ).entry
+
+    // 1. 锁住 globalDoc 使 applyHygieneSweep 阻塞在加锁前，期间收紧 targetRef 场域至 work -> 锁后重建索引拒绝跨场域改写
+    const barrier1 = await holdEntryLock(barrierConn.db, globalDoc.id)
+    let sweepPromise1!: ReturnType<typeof applyHygieneSweep>
+    try {
+      sweepPromise1 = applyHygieneSweep(connA.db, null, { shortIds: [globalDoc.shortId] })
+      await waitForBlockedPids(observerConn.db, barrier1.holderPid, [pidA])
+      await makeService(connB.db).update(consoleScope, targetRef.shortId, { realms: ['work'] })
+    } finally {
+      await barrier1.release()
+    }
+    const sweepRes1 = await sweepPromise1
+    expect(sweepRes1.appliedShortIds).toEqual([])
+    expect(sweepRes1.skipped).toBe(1)
+
+    // 2. 锁住 doomedDoc，预读匹配后由屏障事务物理删除再提交 -> applyHygieneSweep 准确将消失的候选项计入 skipped
+    const barrier2 = await holdEntryLock(barrierConn.db, doomedDoc.id)
+    let sweepPromise2!: ReturnType<typeof applyHygieneSweep>
+    try {
+      sweepPromise2 = applyHygieneSweep(connA.db, null, { shortIds: [doomedDoc.shortId] })
+      await waitForBlockedPids(observerConn.db, barrier2.holderPid, [pidA])
+      await barrier2.release(async (tx) => {
+        await tx.delete(entries).where(eq(entries.id, doomedDoc.id))
+      })
+    } finally {
+      await barrier2.release()
+    }
+    const sweepRes2 = await sweepPromise2
+    expect(sweepRes2.appliedShortIds).toEqual([])
+    expect(sweepRes2.skipped).toBe(1)
   })
 })

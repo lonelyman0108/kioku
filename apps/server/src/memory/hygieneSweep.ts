@@ -539,18 +539,25 @@ export async function applyHygieneSweep(
     let skippedCount = 0
     let matchedAllow = 0
 
-    // 先筛选需要修改的目标并按 entries.id ASC 一次性加锁后再逐条更新，严守全局无环锁序避免与后台整理死锁
+    // 先筛选需要修改的目标并按 entries.id ASC 一次性加锁后再逐条更新，严守全局无环锁序并避免锁前索引陈旧
     const plannedIds: string[] = []
+    const preLockVersionById = new Map<string, number>()
+    let needsLegacyLinkIndex = false
     for (const row of rows) {
       if (allowSet) {
         if (!allowSet.has(row.shortId)) continue
         matchedAllow++
       }
-      if (!computeDeterministicFixes(row, index)) {
+      const plan = computeDeterministicFixes(row, index)
+      if (!plan) {
         if (allowSet) skippedCount++
         continue
       }
       plannedIds.push(row.id)
+      preLockVersionById.set(row.id, row.version)
+      if (plan.candidate.fixes.includes('rewrite_legacy_links')) {
+        needsLegacyLinkIndex = true
+      }
     }
 
     const lockedTargetRows = plannedIds.length
@@ -562,16 +569,38 @@ export async function applyHygieneSweep(
           .for('update')
       : []
 
+    // 预读后加锁前被并发物理删除的候选项需补计入 skipped
+    skippedCount += plannedIds.length - lockedTargetRows.length
+
+    // 涉及旧双链改写时，持锁后重建活跃索引以复验被引用目标的存活、唯一性与场域边界
+    let activeIndex = index
+    if (needsLegacyLinkIndex && lockedTargetRows.length > 0) {
+      const freshRows = await tx
+        .select({
+          id: entries.id,
+          shortId: entries.shortId,
+          title: entries.title,
+          realms: entries.realms,
+          topics: entries.topics,
+          projects: entries.projects,
+          validTo: entries.validTo,
+        })
+        .from(entries)
+        .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql(now)))
+      activeIndex = buildUniqueSlugIndex(freshRows, now)
+    }
+
     for (const row of lockedTargetRows) {
       if (
         row.kind !== 'entry' ||
         row.deletedAt !== null ||
-        (row.validTo !== null && row.validTo <= now)
+        (row.validTo !== null && row.validTo <= now) ||
+        row.version !== preLockVersionById.get(row.id)
       ) {
         skippedCount++
         continue
       }
-      const plan = computeDeterministicFixes(row, index)
+      const plan = computeDeterministicFixes(row, activeIndex)
       if (!plan) {
         skippedCount++
         continue

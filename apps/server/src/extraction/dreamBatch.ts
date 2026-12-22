@@ -563,6 +563,22 @@ export async function advanceDreamCheckedVersions(
 
 const SOURCE_DISC_SHORT_ID_RE = /^(?:from|reconcile):(m-[2-9a-hjkmnp-tv-z]{6,8})(?::v\d+)?$/
 
+// 追踪单次整理运行内已强制刷新过的补链目标与已计入统计的建议 ID，避免跨子任务覆盖补链或重复计数
+export class DreamRunProposalTracker {
+  readonly forceRefreshedLinkTargets = new Set<string>()
+  readonly countedSuggestionIds = new Set<string>()
+
+  recordInserted(ids: readonly string[]): string[] {
+    const fresh: string[] = []
+    for (const id of ids) {
+      if (this.countedSuggestionIds.has(id)) continue
+      this.countedSuggestionIds.add(id)
+      fresh.push(id)
+    }
+    return fresh
+  }
+}
+
 export interface CommitDreamBatchParams {
   watermarkRows: readonly Pick<
     EntryRow,
@@ -571,6 +587,7 @@ export interface CommitDreamBatchParams {
   proposals: readonly ParsedDreamProposal[]
   rowById: ReadonlyMap<string, Pick<EntryRow, 'id' | 'version'>>
   forceRegenerate?: boolean | undefined
+  proposalTracker?: DreamRunProposalTracker | undefined
   blockAllWatermarkEpisodesOnDrop?: boolean | undefined
 }
 
@@ -637,7 +654,7 @@ export async function commitDreamBatchProposalsAndWatermarks(
     return { insertedIds: [], committedLinks: [], advancedCount: 0 }
   }
 
-  return withTx(db, async (tx, now) => {
+  const result = await withTx(db, async (tx, now) => {
     const lockedEntries = await tx
       .select({
         id: entries.id,
@@ -674,22 +691,45 @@ export async function commitDreamBatchProposalsAndWatermarks(
     const blockedAdvanceIds = new Set<string>()
     const rawValidProposals: { prop: ParsedDreamProposal; concreteVersions: number[] }[] = []
 
-    for (const prop of params.proposals) {
-      const versions = prop.entryIds.map((id) => params.rowById.get(id)?.version)
+    for (const rawProp of params.proposals) {
+      const versions = rawProp.entryIds.map((id) => params.rowById.get(id)?.version)
       if (versions.some((v) => v === undefined)) continue
       const concreteVersions = versions as number[]
+
+      // 省略来源的 update 补全隐式批次来源引用与带版本区分符，防止同批或跨轮次旧摘要内容覆盖/误推新版本水位
+      let prop = rawProp
+      let usedOmittedSourceFallback = false
+      if (
+        rawProp.kind === 'update' &&
+        !rawProp.sourceRefs?.length &&
+        !rawProp.actionDiscriminator &&
+        rawProp.entryIds.length === 1
+      ) {
+        usedOmittedSourceFallback = true
+        const targetId = rawProp.entryIds[0]!
+        const batchEpisodes = params.watermarkRows
+          .filter((r) => r.kind === 'episode' && r.id !== targetId)
+          .sort((a, b) => normalizeShortId(a.shortId).localeCompare(normalizeShortId(b.shortId)))
+        if (batchEpisodes.length > 0) {
+          const implicitDisc =
+            batchEpisodes.length === 1
+              ? `from:${normalizeShortId(batchEpisodes[0]!.shortId)}:v${batchEpisodes[0]!.version}`
+              : `from_batch:${batchEpisodes.map((e) => `${normalizeShortId(e.shortId)}:v${e.version}`).join(',')}`
+          prop = {
+            ...rawProp,
+            actionDiscriminator: implicitDisc,
+            sourceRefs: batchEpisodes.map((e) => ({ id: e.id, version: e.version })),
+          }
+        }
+      }
 
       const targetsValid = prop.entryIds.every((id, idx) =>
         isAliveAtVersion(id, concreteVersions[idx]!),
       )
-      // 显式 sourceRefs 必须存活且版本未漂移；若 standard 对邻居发起省略来源的 update，则隐式校验批次水位项均未漂移
       const explicitSourcesValid =
         prop.sourceRefs?.every((src) => isAliveAtVersion(src.id, src.version)) ?? true
       const isOmittedSourceNeighborUpdate =
-        prop.kind === 'update' &&
-        !prop.sourceRefs?.length &&
-        prop.entryIds.length === 1 &&
-        !watermarkIdSet.has(prop.entryIds[0]!)
+        usedOmittedSourceFallback && !watermarkIdSet.has(prop.entryIds[0]!)
       const implicitSourcesValid =
         !isOmittedSourceNeighborUpdate ||
         params.watermarkRows.every((row) => isAliveAtVersion(row.id, row.version))
@@ -720,7 +760,6 @@ export async function commitDreamBatchProposalsAndWatermarks(
             blockedAdvanceIds.add(srcId)
           }
         }
-        // 目标漂移且无法确定来源摘要的 update（如 standard 省略 source_short_id）保守阻止本批摘要推进水位
         const omittedSourceUpdate =
           prop.kind === 'update' && !matchedSourceEpisode && !prop.sourceRefs?.length
         if (params.blockAllWatermarkEpisodesOnDrop || omittedSourceUpdate) {
@@ -741,24 +780,28 @@ export async function commitDreamBatchProposalsAndWatermarks(
     const insertedIdSet = new Set<string>()
     const insertedIds: string[] = []
     const committedLinks: { entryId: string; targetShortIds: string[] }[] = []
+    const refreshedLinkTargetsInTx = new Set<string>()
     for (const { prop, concreteVersions } of validProposals) {
+      const isSingleLink = prop.kind === 'link_entries' && prop.entryIds.length === 1
+      const linkTargetId = isSingleLink ? prop.entryIds[0]! : null
+      const effectiveForceRegenerate = Boolean(
+        params.forceRegenerate &&
+        (!linkTargetId ||
+          (!params.proposalTracker?.forceRefreshedLinkTargets.has(linkTargetId) &&
+            !refreshedLinkTargetsInTx.has(linkTargetId))),
+      )
       const id = await insertDreamProposalInLockedTx(tx, now, prop, lockedById, concreteVersions, {
-        forceRegenerate: params.forceRegenerate,
+        forceRegenerate: effectiveForceRegenerate,
+        onCommittedLinks: (entryId, targetShortIds) => {
+          committedLinks.push({ entryId, targetShortIds })
+        },
       })
       if (id && !insertedIdSet.has(id)) {
         insertedIdSet.add(id)
         insertedIds.push(id)
       }
-      if (
-        id &&
-        prop.kind === 'link_entries' &&
-        prop.entryIds.length === 1 &&
-        prop.proposedLinks?.length
-      ) {
-        committedLinks.push({
-          entryId: prop.entryIds[0]!,
-          targetShortIds: prop.proposedLinks.map((l) => l.targetShortId),
-        })
+      if (id && linkTargetId && effectiveForceRegenerate) {
+        refreshedLinkTargetsInTx.add(linkTargetId)
       }
     }
 
@@ -790,8 +833,27 @@ export async function commitDreamBatchProposalsAndWatermarks(
       `)
     }
 
-    return { insertedIds, committedLinks, advancedCount: advanceIds.length }
+    return {
+      insertedIds,
+      committedLinks,
+      advancedCount: advanceIds.length,
+      refreshedLinkTargetsInTx,
+    }
   })
+
+  if (params.proposalTracker) {
+    for (const id of result.refreshedLinkTargetsInTx) {
+      params.proposalTracker.forceRefreshedLinkTargets.add(id)
+    }
+  }
+  const insertedIds = params.proposalTracker
+    ? params.proposalTracker.recordInserted(result.insertedIds)
+    : result.insertedIds
+  return {
+    insertedIds,
+    committedLinks: result.committedLinks,
+    advancedCount: result.advancedCount,
+  }
 }
 
 export function filterHabitCrossProposals(
